@@ -15,6 +15,7 @@ test("parses localized FACEIT profile and room URLs", () => {
   assert.equal(NativeDom.parseProfileNickname("https://www.faceit.com/ru-RU/players/%D0%98%D0%B3%D1%80%D0%BE%D0%BA"), "Игрок");
   assert.equal(NativeDom.parseProfileNickname("https://www.faceit.com/en/matchmaking"), null);
   assert.equal(NativeDom.parseRoomMatchId("https://www.faceit.com/en/cs2/room/1-abc-def"), "1-abc-def");
+  assert.equal(NativeDom.parseRoomMatchId("https://www.faceit.com/en/cs2/match/1-abc-def"), "1-abc-def");
   assert.equal(NativeDom.parseRoomMatchId("https://www.faceit.com/en/players/SomePlayer"), null);
 });
 
@@ -44,5 +45,9 @@ test("native roster selectors exclude site chrome contexts", () => {
     assert.ok(NativeDom.SELECTORS.nonRoster.includes(selector));
   }
   assert.ok(NativeDom.SELECTORS.row.includes("ListContentPlayer__Background"));
+  assert.ok(NativeDom.SELECTORS.row.includes("MatchRoom"));
+  assert.ok(NativeDom.SELECTORS.row.includes("PlayerRow"));
   assert.ok(NativeDom.SELECTORS.nickname.includes("Nickname__Name"));
+  assert.equal(typeof NativeDom.findRowByNickname, "function");
+  assert.equal(typeof NativeDom.profileHeaderElement, "function");
 });

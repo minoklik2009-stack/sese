@@ -600,7 +600,7 @@
       const team = state.teams[teamIndex];
       const teamRows = NativeDom.teamRows(document, teamIndex, team.players.length || 5);
       team.players.forEach((player) => {
-        const row = NativeDom.findRowForPlayer(player, teamRows);
+        const row = NativeDom.findRowForPlayer(player, teamRows, document);
         if (!row || used.has(row)) return;
         used.add(row);
         bindings.push({ row, player });
@@ -855,7 +855,9 @@
       || state.settings.showMapStats || state.settings.showEncounters || state.settings.showHiddenPool;
     applyBenchmarkComparisons();
     for (const { row, player } of rowsWithPlayers()) {
+      const compact = !row.querySelector('[class*="ListContentPlayer__Body"]');
       row.classList.toggle("flp-strong-player", !!(state.settings.highlightStrong && player.strong));
+      row.classList.toggle("flp-compact-row", compact);
       let host = row.querySelector("[data-flp-native-stats]");
       if (host && host.getAttribute("data-flp-native-stats") !== playerKey(player)) {
         host.remove();
@@ -872,6 +874,7 @@
           host.addEventListener("click", (event) => event.stopPropagation());
           row.appendChild(host);
         }
+        host.classList.toggle("is-compact", compact);
         renderNativeStats(host, player);
       } else {
         host?.remove();
@@ -908,9 +911,9 @@
     const profile = state.profile;
     if (!profile) return;
     const owner = state.profilePeakOwner;
-    const anchor = owner?.anchor.isConnected
-      ? owner.anchor
-      : NativeDom.findProfileEloElement(document, profile.elo);
+    let anchor = owner?.anchor.isConnected ? owner.anchor : null;
+    if (anchor?.closest('[class*="MatchHistory"], [class*="MatchTable"], table[class*="Match"]')) anchor = null;
+    if (!anchor) anchor = NativeDom.findProfileEloElement(document, profile.elo);
     if (!anchor) return;
 
     if (owner && owner.element.isConnected && owner.nickname === state.profileNickname && owner.anchor === anchor) {
@@ -921,7 +924,7 @@
 
     clearProfilePeak();
     const marker = el("span", {
-      class: "flp-profile-peak",
+      class: "flp-profile-peak is-inline",
       text: peakText(profile),
       title: peakTitle(profile),
       role: "note"
@@ -938,16 +941,19 @@
       return;
     }
     const peak = state.profilePeakOwner?.element.isConnected ? state.profilePeakOwner.element : null;
-    const anchor = peak || NativeDom.findProfileEloElement(document, profile.elo);
+    const header = NativeDom.profileHeaderElement(document);
+    const anchor = header || peak || NativeDom.findProfileEloElement(document, profile.elo);
     if (!anchor) return;
     const analysis = profile.roleAnalysis;
     const comparison = profile.roleComparison;
     const signature = JSON.stringify([
       state.profileNickname, analysis.role, analysis.roleScores, analysis.confidence,
-      comparison?.roleComparisons, profile.regionRank, profile.countryRank
+      comparison?.roleComparisons, profile.regionRank, profile.countryRank,
+      profile.summary?.matches, profile.summary?.kd, profile.summary?.adr, profile.summary?.hs, profile.summary?.winRate
     ]);
     const owner = state.profileRoleOwner;
-    if (owner?.element.isConnected && owner.anchor === anchor && owner.signature === signature) return;
+    if (owner?.anchor.closest('[class*="MatchHistory"], [class*="MatchTable"], table[class*="Match"]')) clearProfileRole();
+    else if (owner?.element.isConnected && owner.anchor === anchor && owner.signature === signature) return;
     clearProfileRole();
     const rows = Roles.ROLE_KEYS.map((role) => {
       const score = analysis.roleScores?.[role];
@@ -968,6 +974,13 @@
     const rankParts = [];
     if (state.settings.showRanks && profile.regionRank) rankParts.push(`регион #${Stats.format(profile.regionRank)}`);
     if (state.settings.showRanks && profile.countryRank) rankParts.push(`страна #${Stats.format(profile.countryRank)}`);
+    const summary = profile.summary;
+    const summaryParts = summary ? [
+      ["K/D", Stats.format(summary.kd, 2)],
+      ["ADR", Stats.format(summary.adr, 1)],
+      ["HS%", Stats.format(summary.hs, 1)],
+      ["WR", Stats.format(summary.winRate, 0)]
+    ] : [];
     const block = el("div", {
       class: "flp-profile-roles",
       title: Roles.tooltip(analysis, comparison),
@@ -977,6 +990,13 @@
         el("strong", { text: profile.id === state.selfId ? "Моя роль по статистике" : "Роль по статистике" }),
         el("span", { text: `${analysis.roleLabel} • ${analysis.confidence}%` })
       ]),
+      summaryParts.length ? el("div", { class: "flp-profile-summary" }, [
+        el("span", { class: "flp-profile-summary-caption", text: `Последние ${summary.matches} матчей` }),
+        ...summaryParts.map(([label, value]) => el("span", { class: "flp-profile-summary-item" }, [
+          el("span", { class: "flp-profile-summary-label", text: label }),
+          el("strong", { text: value })
+        ]))
+      ]) : null,
       el("div", { class: "flp-profile-role-rows" }, rows),
       el("div", { class: "flp-profile-role-benchmark", text: benchmarkText }),
       rankParts.length ? el("div", { class: "flp-profile-ranks", text: rankParts.join(" • ") }) : null

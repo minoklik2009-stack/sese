@@ -55,3 +55,16 @@ test("map stats and encounters can render without the core stats toggle", () => 
   assert.match(content, /state\.settings\.showMapStats \|\| state\.settings\.showEncounters/);
   assert.match(content, /if \(state\.settings\.showMapStats\)/);
 });
+
+test("completed-match rows get compact native stats even without legacy classes", () => {
+  assert.match(content, /NativeDom\.findRowForPlayer\(player, teamRows, document\)/);
+  assert.match(content, /flp-compact-row/);
+  assert.match(content, /host\.classList\.toggle\("is-compact", compact\)/);
+});
+
+test("profile Max Elo and role panel are anchored to the header, never match history", () => {
+  assert.match(content, /NativeDom\.profileHeaderElement\(document\)/);
+  assert.match(content, /MatchHistory/);
+  assert.match(content, /flp-profile-summary/);
+  assert.ok(content.indexOf("const header = NativeDom.profileHeaderElement(document)") < content.indexOf("anchor.insertAdjacentElement(\"afterend\", block)"));
+});

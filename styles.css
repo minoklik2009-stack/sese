@@ -7,10 +7,10 @@
   min-width: 0;
   margin: 6px 0 0;
   padding: 7px 10px 9px;
-  border-top: 1px solid rgba(255, 45, 120, 0.22);
+  border-top: 1px solid var(--f-color-border, rgba(255, 255, 255, 0.09));
   border-radius: 0 0 5px 5px;
-  background: linear-gradient(135deg, rgba(36, 9, 24, 0.72), rgba(13, 10, 16, 0.82));
-  color: #f8eaf1;
+  background: var(--f-color-surface, rgba(24, 24, 24, 0.92));
+  color: var(--f-color-text-primary, #f2f2f2);
   font-family: var(--f-font-family, "Play", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
   font-size: 11px;
   font-weight: 400;
@@ -35,7 +35,7 @@
   gap: 6px;
   min-width: 0;
   margin-bottom: 6px;
-  color: #a98b9b;
+  color: var(--f-color-text-secondary, #9b9b9b);
   font-size: 9px;
   line-height: 1.2;
 }
@@ -44,14 +44,14 @@
   min-width: 0;
   margin-right: auto;
   overflow: hidden;
-  color: #d9a9c1;
+  color: var(--f-color-primary, #f5a623);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .flp-native-sample {
   flex: 0 0 auto;
-  color: #c9b4c0;
+  color: var(--f-color-text-secondary, #b5b5b5);
   font-variant-numeric: tabular-nums;
 }
 
@@ -135,7 +135,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 4px;
-  color: #a98b9b;
+  color: var(--f-color-text-secondary, #9b9b9b);
   cursor: pointer;
   font-size: 12px;
   line-height: 1;
@@ -151,9 +151,9 @@
 .flp-role-block {
   margin: 0 0 7px;
   padding: 5px 7px 6px;
-  border: 1px solid rgba(255, 92, 168, 0.12);
+  border: 1px solid rgba(245, 166, 35, 0.16);
   border-radius: 6px;
-  background: rgba(255, 45, 120, 0.045);
+  background: rgba(245, 166, 35, 0.045);
 }
 
 .flp-role-top {
@@ -168,7 +168,7 @@
 
 .flp-role-name {
   overflow: hidden;
-  color: #ff8cc2;
+  color: var(--f-color-primary, #f5a623);
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -176,13 +176,13 @@
 
 .flp-role-level {
   flex: 0 0 auto;
-  color: #f8eaf1;
+  color: var(--f-color-text-primary, #f2f2f2);
   font-variant-numeric: tabular-nums;
 }
 
 .flp-role-confidence {
   flex: 0 0 auto;
-  color: #8f7282;
+  color: var(--f-color-text-secondary, #8f8f8f);
   font-size: 8px;
 }
 
@@ -231,7 +231,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #ff2d78, #d42dff);
+  background: var(--f-color-primary, #f5a623);
 }
 
 .flp-role-score {
@@ -268,7 +268,7 @@
 .flp-native-value {
   max-width: 100%;
   overflow: hidden;
-  color: #fff4f9;
+  color: var(--f-color-text-primary, #f5f5f5);
   font-size: 12px;
   font-weight: 400;
   line-height: 15px;
@@ -280,7 +280,7 @@
 .flp-native-label {
   max-width: 100%;
   overflow: hidden;
-  color: #8f7282;
+  color: var(--f-color-text-secondary, #8f8f8f);
   font-size: 9px;
   font-weight: 400;
   line-height: 11px;
@@ -293,9 +293,9 @@
 .flp-native-stats .flp-muted { color: #8f7282 !important; }
 .flp-native-stats .flp-win { color: #6ee7b7; }
 .flp-native-stats .flp-loss { color: #fb7185; }
-.flp-record-sep { padding: 0 2px; color: #8f7282; }
+.flp-record-sep { padding: 0 2px; color: var(--f-color-text-secondary, #8f8f8f); }
 
-.flp-native-stats.is-loading .flp-native-value { color: #8f7282; }
+.flp-native-stats.is-loading .flp-native-value { color: var(--f-color-text-secondary, #8f8f8f); }
 .flp-native-stats.is-loading { animation: flp-native-pulse 1.4s ease-in-out infinite; }
 .flp-native-stats.is-error .flp-native-caption { color: #fb7185; }
 
@@ -320,7 +320,7 @@
   box-sizing: border-box;
   width: fit-content;
   margin-top: 2px;
-  color: #d8a9c1;
+  color: var(--f-color-text-secondary, #b5b5b5);
   font-family: var(--f-font-family, "Play", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
   font-size: 10px;
   font-weight: 600;
@@ -350,10 +350,10 @@
   max-width: 560px;
   margin: 8px 0 4px;
   padding: 10px 12px;
-  border: 1px solid rgba(255, 92, 168, 0.24);
+  border: 1px solid var(--f-color-border, rgba(255, 255, 255, 0.1));
   border-radius: 8px;
-  background: linear-gradient(135deg, rgba(36, 9, 24, 0.82), rgba(13, 10, 16, 0.88));
-  color: #f8eaf1;
+  background: var(--f-color-surface, #181818);
+  color: var(--f-color-text-primary, #f2f2f2);
   font-family: var(--f-font-family, "Play", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
   font-size: 11px;
   font-weight: 400;
@@ -375,8 +375,8 @@
   margin-bottom: 7px;
 }
 
-.flp-profile-role-head strong { color: #ff8cc2; font-size: 12px; }
-.flp-profile-role-head span { color: #c9b4c0; font-size: 10px; }
+.flp-profile-role-head strong { color: var(--f-color-primary, #f5a623); font-size: 12px; }
+.flp-profile-role-head span { color: var(--f-color-text-secondary, #b5b5b5); font-size: 10px; }
 
 .flp-profile-role-rows {
   display: grid;
@@ -405,7 +405,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #ff2d78, #ff5ca8 55%, #d42dff);
+  background: var(--f-color-primary, #f5a623);
 }
 
 .flp-profile-role-score,
@@ -417,11 +417,11 @@
 .flp-profile-role-benchmark,
 .flp-profile-ranks {
   margin-top: 7px;
-  color: #8f7282;
+  color: var(--f-color-text-secondary, #8f8f8f);
   font-size: 9px;
 }
 
-.flp-profile-ranks { color: #d8a9c1; }
+.flp-profile-ranks { color: var(--f-color-text-secondary, #b5b5b5); }
 
 .flp-accept-notice {
   all: initial;
@@ -434,25 +434,25 @@
   align-items: center;
   gap: 9px;
   padding: 9px 11px;
-  border: 1px solid rgba(255, 92, 168, 0.5);
+  border: 1px solid rgba(245, 166, 35, 0.5);
   border-radius: 8px;
-  background: rgba(28, 9, 20, 0.97);
+  background: rgba(24, 24, 24, 0.97);
   box-shadow: 0 10px 35px rgba(0, 0, 0, 0.45);
-  color: #ffe4ef;
+  color: var(--f-color-text-primary, #f2f2f2);
   font-family: var(--f-font-family, "Play", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
   font-size: 11px;
   line-height: 1.2;
 }
 
 .flp-accept-text { margin-right: 4px; }
-.flp-accept-countdown { color: #ff8cc2; font-weight: 700; font-variant-numeric: tabular-nums; }
+.flp-accept-countdown { color: var(--f-color-primary, #f5a623); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .flp-accept-cancel {
   all: unset;
   padding: 4px 8px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 999px;
-  color: #ffe4ef;
+  color: var(--f-color-text-primary, #f2f2f2);
   cursor: pointer;
   font: inherit;
   font-size: 10px;
@@ -460,8 +460,8 @@
 
 .flp-accept-cancel:hover,
 .flp-accept-cancel:focus-visible {
-  border-color: #ff5ca8;
-  background: rgba(255, 45, 120, 0.18);
+  border-color: var(--f-color-primary, #f5a623);
+  background: rgba(245, 166, 35, 0.16);
   outline: none;
 }
 
@@ -474,10 +474,10 @@
   gap: 7px;
   margin-top: 6px;
   padding: 6px 8px;
-  border: 1px solid rgba(255, 45, 120, 0.4);
+  border: 1px solid rgba(245, 166, 35, 0.4);
   border-radius: 6px;
-  background: linear-gradient(90deg, rgba(74, 12, 39, 0.96), rgba(30, 12, 26, 0.96));
-  color: #ffe4ef;
+  background: rgba(24, 24, 24, 0.97);
+  color: var(--f-color-text-primary, #f2f2f2);
   font-family: var(--f-font-family, "Play", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
   font-size: 10px;
   line-height: 1.2;
@@ -492,7 +492,7 @@
 }
 
 .flp-veto-countdown {
-  color: #ff8cc2;
+  color: var(--f-color-primary, #f5a623);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
@@ -503,7 +503,7 @@
   padding: 3px 7px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
-  color: #ffe4ef;
+  color: var(--f-color-text-primary, #f2f2f2);
   cursor: pointer;
   font: inherit;
   font-size: 9px;
@@ -511,9 +511,88 @@
 
 .flp-veto-cancel:hover,
 .flp-veto-cancel:focus-visible {
-  border-color: #ff5ca8;
-  background: rgba(255, 45, 120, 0.18);
+  border-color: var(--f-color-primary, #f5a623);
+  background: rgba(245, 166, 35, 0.16);
   outline: none;
+}
+
+.flp-compact-row {
+  height: auto !important;
+  min-height: 52px !important;
+  flex-wrap: wrap !important;
+  overflow: visible !important;
+}
+
+.flp-native-stats.is-compact {
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px 7px;
+  border-top-color: var(--f-color-border, rgba(255, 255, 255, 0.08));
+  border-radius: 0 0 6px 6px;
+}
+
+.flp-native-stats.is-compact .flp-native-header {
+  margin-bottom: 4px;
+}
+
+.flp-native-stats.is-compact .flp-native-form,
+.flp-native-stats.is-compact .flp-native-sample {
+  display: none;
+}
+
+.flp-native-stats.is-compact .flp-native-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.flp-native-stats.is-compact .flp-role-block {
+  margin-bottom: 5px;
+  padding: 4px 6px;
+}
+
+.flp-native-stats.is-compact .flp-role-rows {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.flp-native-stats.is-compact .flp-role-row {
+  grid-template-columns: 22px minmax(12px, 1fr) 20px;
+}
+
+.flp-native-stats.is-compact .flp-role-percentile {
+  display: none;
+}
+
+.flp-profile-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: -1px 0 9px;
+  padding: 7px 0 8px;
+  border-bottom: 1px solid var(--f-color-border, rgba(255, 255, 255, 0.08));
+  color: var(--f-color-text-secondary, #9b9b9b);
+  font-size: 10px;
+}
+
+.flp-profile-summary-caption {
+  margin-right: auto;
+}
+
+.flp-profile-summary-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.flp-profile-summary-label {
+  color: var(--f-color-text-secondary, #8f8f8f);
+}
+
+.flp-profile-summary-item strong {
+  color: var(--f-color-text-primary, #f2f2f2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes flp-native-pulse {
@@ -534,6 +613,10 @@
   .flp-native-label { font-size: 8px; }
   .flp-role-compare { max-width: 92px; }
   .flp-role-rows { grid-template-columns: minmax(0, 1fr); }
+  .flp-native-stats.is-compact .flp-native-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .flp-native-stats.is-compact .flp-role-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flp-profile-summary { flex-wrap: wrap; gap: 6px 12px; }
+  .flp-profile-summary-caption { width: 100%; }
   .flp-profile-role-row { grid-template-columns: 74px minmax(40px, 1fr) 44px 46px; gap: 5px; }
   .flp-accept-notice { right: 10px; bottom: 10px; left: 10px; justify-content: center; }
 }
