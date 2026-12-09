@@ -7,17 +7,74 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header>
-    <img src="icons/icon48.png" alt="" width="34" height="34">
-    <div><strong>FACEIT Lobby+</strong><span id="version"></span></div>
-  </header>
-  <main>
-    <label class="toggle"><span><strong>Статистика 30 матчей</strong><small>Внутри карточек игроков</small></span><input type="checkbox" data-setting="showStats"></label>
-    <label class="toggle"><span><strong>Максимальный Elo</strong><small>В лобби и профиле FACEIT</small></span><input type="checkbox" data-setting="showPeak"></label>
-    <label class="toggle"><span><strong>Авто-принятие</strong><small>Accept / Ready автоматически</small></span><input type="checkbox" data-setting="autoAccept"></label>
-    <label class="toggle"><span><strong>Авто-коллы</strong><small>Позиции по выпавшей карте</small></span><input type="checkbox" data-setting="autoCall"></label>
-  </main>
-  <footer><button id="options">Все настройки</button><span id="status"></span></footer>
+  <div class="app">
+    <header class="topbar">
+      <img src="icons/icon48.png" alt="" width="34" height="34">
+      <div class="brand">
+        <strong>FACEIT <span>LOBBY+</span></strong>
+        <small id="version">v1.2.0</small>
+      </div>
+      <div class="live"><i></i><span>Активно</span></div>
+    </header>
+
+    <div class="layout">
+      <nav class="rail" aria-label="Разделы настроек">
+        <button class="rail-btn active" type="button" data-tab="auto" aria-selected="true">
+          <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-7l1-7Z"/></svg>
+          <span>Авто</span>
+        </button>
+        <button class="rail-btn" type="button" data-tab="match" aria-selected="false">
+          <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
+          <span>Матч</span>
+        </button>
+        <button class="rail-btn" type="button" data-tab="profile" aria-selected="false">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+          <span>Профиль</span>
+        </button>
+        <button class="rail-btn" type="button" data-tab="about" aria-selected="false">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg>
+          <span>Инфо</span>
+        </button>
+      </nav>
+
+      <main class="content">
+        <section class="panel active" data-panel="auto">
+          <div class="panel-head"><span>01</span><div><h1>Автоматизация</h1><p>Действия только через родные элементы FACEIT.</p></div></div>
+          <label class="toggle"><span><strong>Авто-принятие</strong><small>Accept / Ready без задержки лишних кликов</small></span><input type="checkbox" data-setting="autoAccept"></label>
+          <label class="toggle"><span><strong>Авто-коллы</strong><small>Позиции по выпавшей карте в team chat</small></span><input type="checkbox" data-setting="autoCall"></label>
+          <label class="toggle"><span><strong>Авто-бан карт</strong><small>Только когда вы капитан и FACEIT открыл ваш ход</small></span><input type="checkbox" data-setting="autoBan"></label>
+          <div class="note">Очередь карт и задержка настраиваются в полных настройках.</div>
+        </section>
+
+        <section class="panel" data-panel="match">
+          <div class="panel-head"><span>02</span><div><h1>Матч-лобби</h1><p>Компактный блок внутри каждой родной карточки.</p></div></div>
+          <label class="toggle"><span><strong>Статистика 30 матчей</strong><small>W–L, WR, K/D, K/R, ADR, HS% и форма</small></span><input type="checkbox" data-setting="showStats"></label>
+          <label class="toggle"><span><strong>FACEIT Rating</strong><small>Средний рейтинг за доступные матчи</small></span><input type="checkbox" data-setting="showRating"></label>
+          <div class="note">Отдельной плавающей панели статистики нет.</div>
+        </section>
+
+        <section class="panel" data-panel="profile">
+          <div class="panel-head"><span>03</span><div><h1>Профиль и анализ</h1><p>Оценки по доступной статистике, без выдуманных данных.</p></div></div>
+          <label class="toggle"><span><strong>Максимальный Elo</strong><small>В лобби и родном профиле FACEIT</small></span><input type="checkbox" data-setting="showPeak"></label>
+          <label class="toggle"><span><strong>Роль по статистике</strong><small>Шкала роли и сравнение с игроками ±150 Elo в лобби</small></span><input type="checkbox" data-setting="showRoleAnalysis"></label>
+          <label class="toggle"><span><strong>Подсветка сильных</strong><small>Magenta-рейм для заметно сильных игроков</small></span><input type="checkbox" data-setting="highlightStrong"></label>
+          <label class="toggle"><span><strong>Hidden-pool признаки</strong><small>Только при молодом аккаунте, малом опыте и сильной стате</small></span><input type="checkbox" data-setting="showHiddenPool"></label>
+        </section>
+
+        <section class="panel" data-panel="about">
+          <div class="panel-head"><span>04</span><div><h1>FACEIT Lobby+</h1><p>Независимое расширение для Chromium.</p></div></div>
+          <div class="about-card">
+            <div class="about-mark">F+</div>
+            <div><strong>Родной интерфейс. Чуть больше контроля.</strong><p>Статистика остаётся внутри FACEIT, а автоматизация использует те же кнопки и поля, что и вы.</p></div>
+          </div>
+          <div class="facts"><span>MV3</span><span>Без API-ключа</span><span>Локальный кэш</span></div>
+          <button id="options" class="wide-btn" type="button">Все настройки</button>
+        </section>
+      </main>
+    </div>
+
+    <footer><span id="status" role="status"></span><button id="options-bottom" type="button">Настроить всё →</button></footer>
+  </div>
   <script src="lib/settings.js"></script>
   <script src="popup.js"></script>
 </body>

@@ -1,4 +1,4 @@
-/* FACEIT Lobby+ — decorations inside FACEIT's native player cards/profile. */
+/* FACEIT Lobby+ — native cards, profile and veto decorations. */
 .flp-native-stats {
   all: initial;
   display: block;
@@ -6,11 +6,11 @@
   width: 100%;
   min-width: 0;
   margin: 6px 0 0;
-  padding: 6px 10px 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 0 0 4px 4px;
-  background: rgba(0, 0, 0, 0.18);
-  color: #e9e9e9;
+  padding: 7px 10px 9px;
+  border-top: 1px solid rgba(255, 45, 120, 0.22);
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(135deg, rgba(36, 9, 24, 0.72), rgba(13, 10, 16, 0.82));
+  color: #f8eaf1;
   font-family: var(--f-font-family, "Play", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
   font-size: 11px;
   font-weight: 400;
@@ -35,7 +35,7 @@
   gap: 6px;
   min-width: 0;
   margin-bottom: 6px;
-  color: #8d8d8d;
+  color: #a98b9b;
   font-size: 9px;
   line-height: 1.2;
 }
@@ -44,13 +44,14 @@
   min-width: 0;
   margin-right: auto;
   overflow: hidden;
+  color: #d9a9c1;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .flp-native-sample {
   flex: 0 0 auto;
-  color: #b9b9b9;
+  color: #c9b4c0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -67,25 +68,56 @@
   height: 12px;
   align-items: center;
   justify-content: center;
-  border-radius: 2px;
+  border-radius: 3px;
   font-size: 8px;
   font-weight: 700;
   line-height: 1;
 }
 
-.flp-form-badge.win {
-  background: rgba(0, 213, 99, 0.16);
-  color: #6fbf73;
+.flp-form-badge.win { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; }
+.flp-form-badge.loss { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
+.flp-form-badge.unknown { background: rgba(255, 255, 255, 0.08); color: #9d8492; }
+
+.flp-player-badges {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
 }
 
-.flp-form-badge.loss {
-  background: rgba(230, 57, 70, 0.16);
-  color: #d9534f;
+.flp-player-badges:empty { display: none; }
+
+.flp-player-badge {
+  display: inline-flex;
+  height: 14px;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  white-space: nowrap;
 }
 
-.flp-form-badge.unknown {
-  background: rgba(255, 255, 255, 0.08);
-  color: #8d8d8d;
+.flp-player-badge.strong {
+  border-color: rgba(255, 92, 168, 0.5);
+  background: linear-gradient(90deg, rgba(255, 45, 120, 0.34), rgba(216, 45, 255, 0.24));
+  color: #ffd0e6;
+  box-shadow: 0 0 10px rgba(255, 45, 120, 0.22);
+}
+
+.flp-player-badge.hidden {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(251, 191, 36, 0.12);
+  color: #fde68a;
+}
+
+.flp-player-badge.hidden.high {
+  border-color: rgba(251, 113, 133, 0.55);
+  background: rgba(244, 63, 94, 0.16);
+  color: #fecdd3;
 }
 
 .flp-native-refresh {
@@ -96,8 +128,8 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border-radius: 3px;
-  color: #8d8d8d;
+  border-radius: 4px;
+  color: #a98b9b;
   cursor: pointer;
   font-size: 12px;
   line-height: 1;
@@ -105,9 +137,67 @@
 
 .flp-native-refresh:hover,
 .flp-native-refresh:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 45, 120, 0.16);
   color: #fff;
   outline: none;
+}
+
+.flp-role-block {
+  margin: 0 0 7px;
+  padding: 5px 7px 6px;
+  border: 1px solid rgba(255, 92, 168, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 45, 120, 0.045);
+}
+
+.flp-role-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 4px;
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.flp-role-name {
+  overflow: hidden;
+  color: #ff8cc2;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flp-role-level {
+  flex: 0 0 auto;
+  color: #f8eaf1;
+  font-variant-numeric: tabular-nums;
+}
+
+.flp-role-compare {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: #9d8492;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flp-role-track {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.flp-role-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ff2d78, #ff5ca8 55%, #d42dff);
+  box-shadow: 0 0 8px rgba(255, 45, 120, 0.5);
+  transition: width 220ms ease;
 }
 
 .flp-native-grid {
@@ -132,7 +222,7 @@
 .flp-native-value {
   max-width: 100%;
   overflow: hidden;
-  color: #fff;
+  color: #fff4f9;
   font-size: 12px;
   font-weight: 400;
   line-height: 15px;
@@ -144,7 +234,7 @@
 .flp-native-label {
   max-width: 100%;
   overflow: hidden;
-  color: #767676;
+  color: #8f7282;
   font-size: 9px;
   font-weight: 400;
   line-height: 11px;
@@ -152,41 +242,29 @@
   white-space: nowrap;
 }
 
-.flp-native-stats .flp-good {
-  color: #6fbf73 !important;
+.flp-native-stats .flp-good { color: #6ee7b7 !important; }
+.flp-native-stats .flp-bad { color: #fb7185 !important; }
+.flp-native-stats .flp-muted { color: #8f7282 !important; }
+.flp-native-stats .flp-win { color: #6ee7b7; }
+.flp-native-stats .flp-loss { color: #fb7185; }
+.flp-record-sep { padding: 0 2px; color: #8f7282; }
+
+.flp-native-stats.is-loading .flp-native-value { color: #8f7282; }
+.flp-native-stats.is-loading { animation: flp-native-pulse 1.4s ease-in-out infinite; }
+.flp-native-stats.is-error .flp-native-caption { color: #fb7185; }
+
+.flp-strong-player {
+  position: relative;
+  box-shadow: inset 0 0 0 1px rgba(255, 45, 120, 0.62), 0 0 20px rgba(255, 45, 120, 0.16);
 }
 
-.flp-native-stats .flp-bad {
-  color: #d9534f !important;
-}
-
-.flp-native-stats .flp-muted {
-  color: #767676 !important;
-}
-
-.flp-native-stats .flp-win {
-  color: #6fbf73;
-}
-
-.flp-native-stats .flp-loss {
-  color: #d9534f;
-}
-
-.flp-record-sep {
-  padding: 0 2px;
-  color: #767676;
-}
-
-.flp-native-stats.is-loading .flp-native-value {
-  color: #767676;
-}
-
-.flp-native-stats.is-loading {
-  animation: flp-native-pulse 1.4s ease-in-out infinite;
-}
-
-.flp-native-stats.is-error .flp-native-caption {
-  color: #d9534f;
+.flp-strong-player::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, rgba(255, 45, 120, 0.08), transparent 42%);
+  content: "";
+  pointer-events: none;
 }
 
 .flp-native-peak,
@@ -196,7 +274,7 @@
   box-sizing: border-box;
   width: fit-content;
   margin-top: 2px;
-  color: #b9b9b9;
+  color: #d8a9c1;
   font-family: var(--f-font-family, "Play", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
   font-size: 10px;
   font-weight: 600;
@@ -217,32 +295,71 @@
   vertical-align: middle;
 }
 
+.flp-veto-notice {
+  all: initial;
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 45, 120, 0.4);
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(74, 12, 39, 0.96), rgba(30, 12, 26, 0.96));
+  color: #ffe4ef;
+  font-family: var(--f-font-family, "Play", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.flp-veto-text {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flp-veto-countdown {
+  color: #ff8cc2;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.flp-veto-cancel {
+  all: unset;
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  color: #ffe4ef;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+}
+
+.flp-veto-cancel:hover,
+.flp-veto-cancel:focus-visible {
+  border-color: #ff5ca8;
+  background: rgba(255, 45, 120, 0.18);
+  outline: none;
+}
+
 @keyframes flp-native-pulse {
   0%, 100% { opacity: 0.58; }
   50% { opacity: 0.86; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flp-native-stats.is-loading {
-    animation: none;
-  }
+  .flp-native-stats.is-loading { animation: none; }
+  .flp-role-fill { transition: none; }
 }
 
 @media (max-width: 560px) {
-  .flp-native-stats {
-    padding-right: 7px;
-    padding-left: 7px;
-  }
-
-  .flp-native-caption {
-    max-width: 110px;
-  }
-
-  .flp-native-value {
-    font-size: 11px;
-  }
-
-  .flp-native-label {
-    font-size: 8px;
-  }
+  .flp-native-stats { padding-right: 7px; padding-left: 7px; }
+  .flp-native-caption { max-width: 96px; }
+  .flp-native-value { font-size: 11px; }
+  .flp-native-label { font-size: 8px; }
+  .flp-role-compare { max-width: 92px; }
 }

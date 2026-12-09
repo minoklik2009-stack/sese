@@ -28,10 +28,19 @@ test("all declared icons and pages exist", () => {
   assert.ok(fs.existsSync(path.join(root, manifest.background.service_worker)));
 });
 
-test("loads the native DOM contract before the content script", () => {
+test("loads native DOM, role and veto contracts before the content script", () => {
   const scripts = manifest.content_scripts[0].js;
   assert.ok(scripts.indexOf("lib/native-dom.js") >= 0);
   assert.ok(scripts.indexOf("lib/native-dom.js") < scripts.indexOf("content.js"));
+  assert.ok(scripts.indexOf("lib/roles.js") >= 0);
+  assert.ok(scripts.indexOf("lib/roles.js") < scripts.indexOf("content.js"));
+  assert.ok(scripts.indexOf("lib/veto.js") >= 0);
+  assert.ok(scripts.indexOf("lib/veto.js") < scripts.indexOf("content.js"));
+});
+
+test("manifest and package versions agree", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  assert.equal(manifest.version, pkg.version);
 });
 
 test("does not create the rejected standalone lobby panel", () => {

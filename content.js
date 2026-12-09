@@ -6,6 +6,8 @@
   const Maps = globalThis.FaceitLobbyMaps;
   const Api = globalThis.FaceitLobbyApi;
   const NativeDom = globalThis.FaceitLobbyNativeDom;
+  const Roles = globalThis.FaceitLobbyRoles;
+  const Veto = globalThis.FaceitLobbyVeto;
 
   const SENT_PREFIX = "flp:sent:";
   const MAX_SENT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -35,7 +37,15 @@
     scanTimer: null,
     profile: null,
     profileError: null,
-    profilePeakOwner: null
+    profilePeakOwner: null,
+    selfId: null,
+    selfLoading: false,
+    isCaptain: false,
+    vetoPending: null,
+    vetoBanKeys: new Set(),
+    vetoCancelledKeys: new Set(),
+    lifetimePromise: null,
+    lifetimeStale: false
   };
 
   function el(tag, attributes = {}, children = []) {
@@ -45,7 +55,7 @@
       if (key === "className") node.className = value;
       else if (key === "text") node.textContent = value;
       else if (key === "style") node.setAttribute("style", value);
-      else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2), value);
+      else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
       else if (key === "dataset") {
         for (const [dataKey, dataValue] of Object.entries(value)) node.dataset[dataKey] = dataValue;
       } else node.setAttribute(key, value);
@@ -68,6 +78,7 @@
         return {
           key,
           name: team.name || (key === "faction1" ? "Team 1" : "Team 2"),
+          leader: team.leader || null,
           players: roster
             .filter((player) => player && (player.id || player.playerId) && player.nickname)
             .map((player) => ({
@@ -86,6 +97,12 @@
               peakApproximate: false,
               rating: null,
               swing: null,
+              activatedAt: player.activated_at || player.activatedAt || null,
+              lifetimeMatches: null,
+              roleAnalysis: null,
+              roleComparison: null,
+              hiddenPool: null,
+              strong: false,
               stale: false,
               partialErrors: []
             }))
@@ -106,6 +123,10 @@
     return player?.id || `nick:${NativeDom.normalizeNickname(player?.nickname)}`;
   }
 
+  function lookupNickname(player) {
+    return String(player?.nickname || "").trim().replace(/^team[_\s-]+/i, "");
+  }
+
   function playerTitle(player) {
     const parts = [];
     if (player.summary) parts.push(`Последние ${player.summary.matches} матчей 5v5 FACEIT.`);
@@ -114,10 +135,61 @@
         ? "Максимальный Elo — нижняя оценка по доступной истории: полная статистика сезонов недоступна."
         : "Максимальный Elo по elo_highest сезонов FACEIT и последним 100 матчам.");
     }
+    if (player.roleAnalysis?.ready) parts.push(Roles.tooltip(player.roleAnalysis, player.roleComparison));
+    if (player.hiddenPool) parts.push(`Возможен hidden pool: ${player.hiddenPool.signals.join(", ")}. Это не доказательство.`);
     if (player.stale) parts.push("Часть данных взята из локального кэша.");
     if (player.error) parts.push(player.error);
     parts.push(...player.partialErrors);
     return parts.join(" ");
+  }
+
+  function applyProfileData(player, payload) {
+    if (!player || !payload) return;
+    player.activatedAt = payload.activated_at || payload.activatedAt || player.activatedAt || null;
+    player.country = payload.country || player.country || null;
+    const elo = Stats.toNumber(payload.games?.cs2?.faceit_elo ?? payload.games?.cs2?.faceitElo);
+    if (elo !== null) player.elo = elo;
+  }
+
+  function updateCaptainState() {
+    state.isCaptain = Veto.isCaptain(state.payload, state.selfId);
+    if (!state.isCaptain) cancelVeto("Капитан изменён.");
+  }
+
+  async function ensureSelfId() {
+    if (state.selfId || state.selfLoading) return;
+    state.selfLoading = true;
+    try {
+      const result = await Api.getCurrentUser();
+      const payload = result.data?.payload || result.data;
+      state.selfId = payload?.id || payload?.user?.id || null;
+      updateCaptainState();
+    } catch {
+      state.selfId = null;
+      state.isCaptain = false;
+    } finally {
+      state.selfLoading = false;
+    }
+  }
+
+  async function hydrateLifetimeStats(force = false) {
+    const matchId = state.matchId;
+    const targets = allPlayers().filter((player) => player.id);
+    if (!matchId || !targets.length || !state.settings?.showHiddenPool) return;
+    try {
+      const result = await Api.getLifetimeBundle(matchId, targets.map((player) => player.id), { force });
+      if (state.matchId !== matchId) return;
+      const matches = Api.parseLifetimeBulk(result.data);
+      state.lifetimeStale = !!result.stale;
+      for (const player of targets) {
+        if (!isCurrentPlayer(player)) continue;
+        const count = matches.get(String(player.id));
+        if (Number.isFinite(count)) player.lifetimeMatches = count;
+      }
+    } catch {
+      // Missing lifetime evidence must never create a hidden-pool label.
+      state.lifetimeStale = false;
+    }
   }
 
   async function loadMatch(force = false, silent = false) {
@@ -130,9 +202,13 @@
       const result = await Api.getMatch(matchId, { force });
       if (token !== state.loadToken || state.matchId !== matchId) return;
       state.payload = result.data;
+      updateCaptainState();
+      void ensureSelfId();
       state.teams = normalizeTeams(result.data);
       state.players = new Map(allPlayers().map((player) => [player.id, player]));
       state.domPlayers.clear();
+      state.lifetimeStale = false;
+      state.lifetimePromise = state.settings.showHiddenPool ? hydrateLifetimeStats(force) : null;
       state.mapId = Maps.extractPickedMap(result.data) || Maps.detectMapFromDom(document);
       state.mapSince = state.mapId ? Date.now() : 0;
       if (!state.teams.length) {
@@ -164,20 +240,24 @@
     renderNativeCards();
     try {
       if (!player.id) {
-        const result = await Api.getPlayerByNickname(player.nickname, { force });
+        const result = await Api.getPlayerByNickname(lookupNickname(player), { force });
         if (!isCurrentPlayer(player)) return;
         const profile = result.data?.payload || result.data;
         if (!profile?.id) throw new Error("FACEIT не вернул ID игрока.");
         player.id = profile.id;
         player.nickname = profile.nickname || player.nickname;
-        player.elo = Stats.toNumber(profile.games?.cs2?.faceit_elo ?? profile.games?.cs2?.faceitElo) ?? player.elo;
+        applyProfileData(player, profile);
         state.players.set(player.id, player);
       }
       const includeRounds = state.settings.showRating;
+      // Normal rosters use one bulk lifetime request. The per-player lifetime
+      // fallback is only for nickname-hydrated cards when match data is absent.
+      const includeLifetime = state.settings.showHiddenPool && !state.teams.length;
       player.ratingRequested = includeRounds;
       const bundle = await Api.getPlayerBundle(player.id, {
         force,
-        includeRounds
+        includeRounds,
+        includeLifetime
       });
       if (!isCurrentPlayer(player)) return;
       const history = bundle.history.data;
@@ -187,7 +267,12 @@
       const historyPeak = Stats.peakFromHistory(history);
       const combined = Stats.combinePeak(seasonPeak, historyPeak, !!seasons);
       const roundStats = Stats.parseMatchRounds(bundle.rounds.data);
-      const errors = [bundle.history.error, bundle.seasons.error].filter(Boolean);
+      const lifetime = bundle.lifetime?.data?.payload?.lifetime
+        || bundle.lifetime?.data?.lifetime
+        || null;
+      const errors = [bundle.history.error, bundle.seasons.error]
+        .concat(includeLifetime && bundle.lifetime?.error ? [bundle.lifetime.error] : [])
+        .filter(Boolean);
 
       player.summary = summary;
       player.peak = Math.max(combined.peak || 0, player.elo || 0) || null;
@@ -197,10 +282,56 @@
       player.rating = roundStats.rating;
       player.swing = roundStats.swing;
       player.ratingLoaded = includeRounds;
+      const fallbackLifetime = Stats.toNumber(lifetime?.m1);
+      if (Number.isFinite(fallbackLifetime)) player.lifetimeMatches = fallbackLifetime;
+      const analysisEnabled = state.settings.showRoleAnalysis
+        || state.settings.highlightStrong
+        || state.settings.showHiddenPool;
+      player.roleAnalysis = analysisEnabled
+        ? Roles.analyze({ summary, elo: player.elo, rating: player.rating })
+        : null;
+      player.roleComparison = null;
+      player.hiddenPool = null;
+      player.strong = state.settings.highlightStrong && Roles.isStrong({
+        elo: player.elo,
+        summary,
+        analysis: player.roleAnalysis
+      });
       player.partialErrors = [...new Set(errors)];
-      player.stale = !!(bundle.history.stale || bundle.seasons.stale || bundle.rounds.stale);
+      player.stale = !!(bundle.history.stale || bundle.seasons.stale || bundle.rounds.stale
+        || bundle.lifetime?.stale || state.lifetimeStale);
       player.loaded = true;
       if (!history && !seasons) player.error = player.partialErrors[0] || "Нет данных";
+      // Core statistics must not wait for optional hidden-pool evidence.
+      renderNativeCards();
+      if (state.lifetimePromise) await state.lifetimePromise;
+      if (!isCurrentPlayer(player)) return;
+      const hiddenInput = {
+        activatedAt: player.activatedAt,
+        lifetimeMatches: player.lifetimeMatches,
+        elo: player.elo,
+        summary,
+        rating: player.rating,
+        analysis: player.roleAnalysis
+      };
+      if (state.settings.showHiddenPool && !player.activatedAt && Roles.hiddenPoolCandidate(hiddenInput)) {
+        // Account age is the last required piece of evidence. Fetch it only
+        // for plausible candidates instead of every player in the lobby.
+        const profileResult = await Api.getPlayerByNickname(lookupNickname(player), { force }).catch(() => null);
+        if (!isCurrentPlayer(player)) return;
+        if (profileResult) applyProfileData(player, profileResult.data?.payload || profileResult.data);
+        hiddenInput.activatedAt = player.activatedAt;
+      }
+      player.hiddenPool = state.settings.showHiddenPool
+        ? Roles.detectHiddenPool(hiddenInput)
+        : null;
+      player.strong = state.settings.highlightStrong && Roles.isStrong({
+        elo: player.elo,
+        summary,
+        analysis: player.roleAnalysis
+      });
+      player.stale = !!(bundle.history.stale || bundle.seasons.stale || bundle.rounds.stale
+        || bundle.lifetime?.stale || state.lifetimeStale);
     } catch (error) {
       if (!isCurrentPlayer(player)) return;
       player.error = error?.message || String(error);
@@ -228,6 +359,12 @@
     state.mapId = null;
     state.mapSince = 0;
     state.lastMetaRefreshAt = 0;
+    state.isCaptain = false;
+    state.vetoBanKeys.clear();
+    state.vetoCancelledKeys.clear();
+    state.lifetimePromise = null;
+    state.lifetimeStale = false;
+    cancelVeto("");
     clearNativeDecorations();
   }
 
@@ -239,6 +376,7 @@
       const result = await Api.getMatch(state.matchId, { force: true });
       if (!state.matchId) return;
       state.payload = result.data;
+      updateCaptainState();
       const mapId = Maps.extractPickedMap(result.data) || Maps.detectMapFromDom(document);
       if (mapId && mapId !== state.mapId) {
         state.mapId = mapId;
@@ -273,6 +411,12 @@
         peakApproximate: false,
         rating: null,
         swing: null,
+        activatedAt: null,
+        lifetimeMatches: null,
+        roleAnalysis: null,
+        roleComparison: null,
+        hiddenPool: null,
+        strong: false,
         stale: false,
         partialErrors: []
       };
@@ -342,6 +486,48 @@
     ]);
   }
 
+  function playerBadges(player) {
+    const badges = [];
+    if (state.settings.highlightStrong && player.strong) {
+      badges.push(el("span", {
+        class: "flp-player-badge strong",
+        text: "STRONG",
+        title: "Высокий Elo или результат заметно выше ожидаемого для своего уровня."
+      }));
+    }
+    if (state.settings.showHiddenPool && player.hiddenPool) {
+      badges.push(el("span", {
+        class: `flp-player-badge hidden ${player.hiddenPool.level}`,
+        text: player.hiddenPool.label,
+        title: `Возможные признаки: ${player.hiddenPool.signals.join(", ")}. Это не доказательство.`
+      }));
+    }
+    return el("span", { class: "flp-player-badges" }, badges);
+  }
+
+  function roleBar(player) {
+    const analysis = player.roleAnalysis;
+    if (!state.settings.showRoleAnalysis || !analysis?.ready) return null;
+    const comparison = player.roleComparison;
+    const width = `${Math.round((analysis.roleLevel || 0) * 10)}%`;
+    return el("div", {
+      class: "flp-role-block",
+      title: Roles.tooltip(analysis, comparison)
+    }, [
+      el("div", { class: "flp-role-top" }, [
+        el("span", { class: "flp-role-name", text: analysis.roleLabel }),
+        el("span", { class: "flp-role-level", text: `Role ${analysis.roleLevel.toFixed(1)}/10` }),
+        el("span", {
+          class: "flp-role-compare",
+          text: comparison?.sample >= 2 ? `${comparison.label} • ±150` : "мало данных"
+        })
+      ]),
+      el("div", { class: "flp-role-track", role: "meter", "aria-valuemin": "0", "aria-valuemax": "10", "aria-valuenow": String(analysis.roleLevel) }, [
+        el("span", { class: "flp-role-fill", style: `width:${width}` })
+      ])
+    ]);
+  }
+
   function renderNativeStats(host, player) {
     const summary = player.summary;
     const loading = player.loading && !summary;
@@ -350,10 +536,11 @@
     const header = el("div", { className: "flp-native-header" }, [
       el("span", {
         className: "flp-native-caption",
-        text: state.matchError ? "FACEIT • состав по карточке" : "Последние 30 матчей"
+        text: state.matchError ? "FACEIT Lobby+ • по карточке" : "FACEIT Lobby+ • 30 матчей"
       }),
       el("span", { className: "flp-native-sample", text: sample }),
       formBadges(summary?.form),
+      playerBadges(player),
       el("button", {
         type: "button",
         className: "flp-native-refresh",
@@ -407,7 +594,8 @@
     host.classList.toggle("is-error", unavailable);
     host.setAttribute("aria-label", `FACEIT Lobby+: статистика ${player.nickname}`);
     host.title = [playerTitle(player), state.matchError].filter(Boolean).join(" ") || `Статистика FACEIT${coverage}`;
-    host.replaceChildren(header, grid);
+    const role = roleBar(player);
+    host.replaceChildren(...[header, role, grid].filter(Boolean));
   }
 
   function peakText(player) {
@@ -469,7 +657,22 @@
   function renderNativeCards() {
     if (!state.matchId || !state.settings) return;
     const showStats = state.settings.showStats || state.settings.showRating;
+    const players = allPlayers();
+    for (const player of players) {
+      if (!player.roleAnalysis?.ready) continue;
+      const peers = players
+        .filter((peer) => peer !== player)
+        .map((peer) => ({ elo: peer.elo, analysis: peer.roleAnalysis }));
+      player.roleComparison = Roles.compareToPeers(player.roleAnalysis, peers);
+      player.strong = state.settings.highlightStrong && Roles.isStrong({
+        elo: player.elo,
+        summary: player.summary,
+        analysis: player.roleAnalysis,
+        comparison: player.roleComparison
+      });
+    }
     for (const { row, player } of rowsWithPlayers()) {
+      row.classList.toggle("flp-strong-player", !!(state.settings.highlightStrong && player.strong));
       let host = row.querySelector("[data-flp-native-stats]");
       if (host && host.getAttribute("data-flp-native-stats") !== playerKey(player)) {
         host.remove();
@@ -501,6 +704,7 @@
 
   function clearNativeDecorations() {
     document.querySelectorAll("[data-flp-native-stats], [data-flp-native-peak]").forEach((node) => node.remove());
+    document.querySelectorAll(".flp-strong-player").forEach((node) => node.classList.remove("flp-strong-player"));
   }
 
   function clearProfilePeak() {
@@ -639,6 +843,110 @@
     }
   }
 
+  function cancelVeto() {
+    const pending = state.vetoPending;
+    if (!pending) return;
+    clearTimeout(pending.timeout);
+    clearInterval(pending.interval);
+    pending.notice?.remove();
+    state.vetoPending = null;
+  }
+
+  function scheduleVeto(target) {
+    if (state.vetoPending) return;
+    const key = `${state.matchId}:${target.mapId}`;
+    if (state.vetoBanKeys.has(key) || state.vetoCancelledKeys.has(key)) return;
+    const mapName = Maps.mapName(target.mapId);
+    const notice = el("div", { class: "flp-veto-notice" }, [
+      el("span", { class: "flp-veto-text", text: `Авто-бан ${mapName}` }),
+      el("span", { class: "flp-veto-countdown", text: `${Math.ceil(state.settings.autoBanDelayMs / 1000)}с` }),
+      el("button", {
+        type: "button",
+        class: "flp-veto-cancel",
+        text: "Отмена",
+        onClick: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          state.vetoCancelledKeys.add(key);
+          cancelVeto();
+        }
+      })
+    ]);
+    target.item.appendChild(notice);
+    const delay = state.settings.autoBanDelayMs;
+    const pending = {
+      key,
+      matchId: state.matchId,
+      mapId: target.mapId,
+      item: target.item,
+      button: target.button,
+      notice,
+      deadline: Date.now() + delay,
+      timeout: null,
+      interval: null
+    };
+    state.vetoPending = pending;
+    pending.interval = setInterval(() => {
+      const left = Math.max(0, pending.deadline - Date.now());
+      const countdown = notice.querySelector(".flp-veto-countdown");
+      if (countdown) countdown.textContent = `${Math.ceil(left / 1000)}с`;
+    }, 200);
+    pending.timeout = setTimeout(async () => {
+      clearInterval(pending.interval);
+      if (state.vetoPending !== pending) return;
+      const countdown = notice.querySelector(".flp-veto-countdown");
+      if (countdown) countdown.textContent = "проверка";
+      try {
+        // Re-check both identities immediately before the click. Cached lobby
+        // data is not sufficient proof of captaincy at the moment of a ban.
+        const [matchResult, selfResult] = await Promise.all([
+          Api.getMatch(pending.matchId, { force: true }),
+          Api.getCurrentUser({ force: true })
+        ]);
+        if (state.vetoPending !== pending) return;
+        if (!state.settings.autoBan || state.matchId !== pending.matchId) {
+          cancelVeto();
+          return;
+        }
+        state.payload = matchResult.data;
+        const selfPayload = selfResult.data?.payload || selfResult.data;
+        state.selfId = selfPayload?.id || selfPayload?.user?.id || null;
+        updateCaptainState();
+        if (state.vetoPending !== pending || !state.isCaptain) return;
+        const stillEnabled = pending.button.isConnected
+          && !pending.button.disabled
+          && NativeDom.isVisible(pending.button)
+          && NativeDom.isVisible(pending.item);
+        if (!stillEnabled) {
+          cancelVeto();
+          return;
+        }
+        state.vetoBanKeys.add(key);
+        pending.button.click();
+        state.vetoPending = null;
+        notice.remove();
+      } catch {
+        // A failed identity/captain check must never result in a ban.
+        cancelVeto();
+      }
+    }, delay);
+  }
+
+  function autoBanTick() {
+    if (!state.settings?.autoBan || !state.matchId || state.vetoPending) return;
+    if (NativeDom.parseRoomMatchId(location.href) !== state.matchId) return;
+    if (!state.selfId) {
+      void ensureSelfId();
+      return;
+    }
+    if (!state.isCaptain) return;
+    const items = [...document.querySelectorAll('div[data-testid="matchPreference"]')]
+      .filter(NativeDom.isVisible);
+    if (!items.length) return;
+    const target = Veto.pickTarget(items, state.settings.autoBanMaps, Maps.MAPS, NativeDom.isVisible);
+    if (target) scheduleVeto(target);
+  }
+
   function findTeamChatInput() {
     const exact = document.querySelector('textarea[placeholder^="Message team"]');
     if (NativeDom.isVisible(exact)) return exact;
@@ -755,6 +1063,7 @@
 
   function tick() {
     autoAcceptTick();
+    autoBanTick();
     const matchId = NativeDom.parseRoomMatchId(location.href);
     const profileNickname = NativeDom.parseProfileNickname(location.href);
 
@@ -811,6 +1120,8 @@
   function applySettings(settings) {
     const previous = state.settings;
     state.settings = settings;
+    if (!settings.autoBan) cancelVeto();
+    else void ensureSelfId();
     renderNativeCards();
     renderProfilePeak();
     if (settings.showRating && previous && !previous.showRating) {
@@ -818,10 +1129,21 @@
         if (player.loaded && !player.ratingLoaded) loadPlayer(player);
       }
     }
+    if (previous) {
+      const needsAnalysis = settings.showRoleAnalysis || settings.highlightStrong || settings.showHiddenPool;
+      const hadAnalysis = previous.showRoleAnalysis || previous.highlightStrong || previous.showHiddenPool;
+      if ((needsAnalysis && !hadAnalysis) || (settings.showHiddenPool && !previous.showHiddenPool)) {
+        if (settings.showHiddenPool && state.teams.length) state.lifetimePromise = hydrateLifetimeStats();
+        for (const player of allPlayers()) {
+          if (player.loaded) loadPlayer(player);
+        }
+      }
+    }
   }
 
   async function init() {
     state.settings = await Settings.getSettings();
+    if (state.settings.autoBan) void ensureSelfId();
     Settings.onSettingsChanged(applySettings);
     installNavigationHooks();
 

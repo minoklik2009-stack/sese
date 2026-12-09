@@ -7,72 +7,91 @@
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <main class="page">
-    <header class="hero">
-      <img src="icons/icon128.png" alt="" width="52" height="52">
-      <div>
-        <h1>FACEIT Lobby+</h1>
-        <p>Статистика лобби, пиковый Elo и автоматические действия.</p>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="side-brand">
+        <img src="icons/icon128.png" alt="" width="42" height="42">
+        <div><strong>FACEIT</strong><span>LOBBY+</span></div>
       </div>
-    </header>
+      <nav aria-label="Разделы настроек">
+        <button class="side-btn active" type="button" data-option-tab="faceit" aria-selected="true"><span>◈</span>FACEIT</button>
+        <button class="side-btn" type="button" data-option-tab="auto" aria-selected="false"><span>ϟ</span>Автоматизация</button>
+        <button class="side-btn" type="button" data-option-tab="analysis" aria-selected="false"><span>◎</span>Анализ игроков</button>
+        <button class="side-btn" type="button" data-option-tab="calls" aria-selected="false"><span>⌘</span>Коллы карт</button>
+        <button class="side-btn" type="button" data-option-tab="about" aria-selected="false"><span>ⓘ</span>О расширении</button>
+      </nav>
+      <div class="side-foot"><i></i><span>Локально • безопасно</span></div>
+    </aside>
 
-    <section class="card">
-      <h2>Внутри карточек FACEIT</h2>
-      <label class="row">
-        <span><strong>Последние 30 матчей</strong><small>W–L, Win Rate, K/D, K/R, ADR, HS% и форма.</small></span>
-        <input type="checkbox" data-setting="showStats">
-      </label>
-      <label class="row">
-        <span><strong>Пиковый Elo</strong><small>Показывать максимум рядом с текущим Elo в лобби и в профиле FACEIT.</small></span>
-        <input type="checkbox" data-setting="showPeak">
-      </label>
-      <label class="row">
-        <span><strong>FACEIT Rating</strong><small>Средний рейтинг за последние 30 матчей, если FACEIT его отдаёт.</small></span>
-        <input type="checkbox" data-setting="showRating">
-      </label>
-    </section>
+    <main class="main">
+      <header class="main-head">
+        <div><small>CONTROL CENTER</small><h1>FACEIT Lobby+</h1></div>
+        <div class="head-actions">
+          <button id="reset" class="secondary" type="button">Сбросить</button>
+          <button id="save" class="primary" type="button">Сохранить</button>
+        </div>
+      </header>
 
-    <section class="card">
-      <h2>Автоматизация</h2>
-      <label class="row">
-        <span><strong>Авто-принятие матча</strong><small>Нажимает Accept / Ready в окне подтверждения матча.</small></span>
-        <input type="checkbox" data-setting="autoAccept">
-      </label>
-      <label class="row inline">
-        <span>Задержка перед принятием</span>
-        <span class="unit"><input type="number" min="0" max="10000" step="100" data-setting="autoAcceptDelayMs"> мс</span>
-      </label>
-      <label class="row">
-        <span><strong>Авто-колл позиций</strong><small>Один раз отправляет сообщение для выпавшей карты в командный чат.</small></span>
-        <input type="checkbox" data-setting="autoCall">
-      </label>
-      <label class="row inline">
-        <span>Задержка после выбора карты</span>
-        <span class="unit"><input type="number" min="0" max="15000" step="100" data-setting="autoCallDelayMs"> мс</span>
-      </label>
-      <label class="row">
-        <span><strong>Уведомление об авто-принятии</strong><small>Показывает системное уведомление браузера.</small></span>
-        <input type="checkbox" data-setting="notifyAutoAccept">
-      </label>
-      <p class="hint">Авто-действия работают, пока открыта вкладка FACEIT. Если в поле чата уже есть ваш текст, расширение не будет его перезаписывать.</p>
-    </section>
+      <section class="option-panel active" data-option-panel="faceit">
+        <div class="panel-intro"><span>01</span><div><h2>Внутри родного интерфейса FACEIT</h2><p>Статистика остаётся в карточках игроков, а максимум Elo появляется рядом с текущим значением.</p></div></div>
+        <div class="card">
+          <label class="row"><span><strong>Последние 30 матчей</strong><small>W–L, Win Rate, K/D, K/R, ADR, HS% и форма.</small></span><input type="checkbox" data-setting="showStats"></label>
+          <label class="row"><span><strong>Максимальный Elo</strong><small>В лобби и в родном профиле FACEIT. Знак ≥ означает нижнюю оценку.</small></span><input type="checkbox" data-setting="showPeak"></label>
+          <label class="row"><span><strong>FACEIT Rating</strong><small>Средний рейтинг за доступные последние матчи.</small></span><input type="checkbox" data-setting="showRating"></label>
+        </div>
+        <div class="info-strip"><b>Без отдельной плашки.</b> Весь блок является продолжением родной карточки игрока.</div>
+      </section>
 
-    <section class="card">
-      <h2>Коллы по картам</h2>
-      <p class="hint">Оставьте поле пустым, чтобы использовать стандартный колл. Поддерживается подстановка <code>{map}</code>.</p>
-      <div id="map-calls" class="map-grid"></div>
-    </section>
+      <section class="option-panel" data-option-panel="auto">
+        <div class="panel-intro"><span>02</span><div><h2>Автоматизация</h2><p>Расширение нажимает только видимые родные кнопки и не отправляет запросы от вашего имени.</p></div></div>
+        <div class="card">
+          <label class="row"><span><strong>Авто-принятие матча</strong><small>Accept / Ready в окне подтверждения.</small></span><input type="checkbox" data-setting="autoAccept"></label>
+          <label class="row inline"><span>Задержка перед принятием</span><span class="unit"><input type="number" min="0" max="10000" step="100" data-setting="autoAcceptDelayMs"> мс</span></label>
+          <label class="row"><span><strong>Авто-колл позиций</strong><small>Одно сообщение для выпавшей карты в командный чат.</small></span><input type="checkbox" data-setting="autoCall"></label>
+          <label class="row inline"><span>Задержка после выбора карты</span><span class="unit"><input type="number" min="0" max="15000" step="100" data-setting="autoCallDelayMs"> мс</span></label>
+        </div>
+        <div class="card accent-card">
+          <label class="row"><span><strong>Авто-бан карт капитаном</strong><small>Работает только если FACEIT считает вас капитаном и открыла ваш ход вето.</small></span><input type="checkbox" data-setting="autoBan"></label>
+          <label class="row inline"><span>Задержка перед баном</span><span class="unit"><input type="number" min="500" max="15000" step="250" data-setting="autoBanDelayMs"> мс</span></label>
+          <div class="priority-head"><strong>Очерёдность банов</strong><small>Отмеченные карты банятся сверху вниз. Во время задержки можно отменить действие.</small></div>
+          <div id="ban-priorities" class="ban-priorities"></div>
+        </div>
+        <div class="card">
+          <label class="row"><span><strong>Уведомление об авто-принятии</strong><small>Системное уведомление браузера.</small></span><input type="checkbox" data-setting="notifyAutoAccept"></label>
+        </div>
+      </section>
 
-    <div class="actions">
-      <button id="save" class="primary">Сохранить</button>
-      <button id="reset" class="secondary">Сбросить настройки</button>
-      <span id="status" role="status"></span>
-    </div>
+      <section class="option-panel" data-option-panel="analysis">
+        <div class="panel-intro"><span>03</span><div><h2>Анализ игроков</h2><p>Прозрачные эвристики по последним матчам. Это подсказки, а не официальные данные FACEIT.</p></div></div>
+        <div class="card">
+          <label class="row"><span><strong>Роль по статистике</strong><small>Энтри / AWP / поддержка / люрек и шкала Role 0–10.</small></span><input type="checkbox" data-setting="showRoleAnalysis"></label>
+          <label class="row"><span><strong>Подсветка сильных игроков</strong><small>Magenta-подсветка за высокий Elo или результат выше ожидаемого.</small></span><input type="checkbox" data-setting="highlightStrong"></label>
+          <label class="row"><span><strong>Hidden-pool признаки</strong><small>Метка только при молодом аккаунте, малом количестве матчей и сильной статистике.</small></span><input type="checkbox" data-setting="showHiddenPool"></label>
+        </div>
+        <div class="analysis-explain">
+          <div><span>ROLE</span><p>Сравнение с игроками той же estimated-роли в пределах ±150 Elo <b>только внутри текущего лобби</b>.</p></div>
+          <div><span>HIDDEN POOL?</span><p>Возможный alt/smurf по совокупности признаков. Метка не является доказательством и не используется для автоматических решений.</p></div>
+        </div>
+      </section>
 
-    <footer>
-      Расширение не связано с FACEIT. Использует ту же сессию и данные, что и сайт; не отправляет их третьим лицам.
-    </footer>
-  </main>
+      <section class="option-panel" data-option-panel="calls">
+        <div class="panel-intro"><span>04</span><div><h2>Коллы по картам</h2><p>Оставьте поле пустым для стандартного сообщения. Поддерживается подстановка <code>{map}</code>.</p></div></div>
+        <div id="map-calls" class="map-grid"></div>
+      </section>
+
+      <section class="option-panel" data-option-panel="about">
+        <div class="panel-intro"><span>05</span><div><h2>О расширении</h2><p>FACEIT Lobby+ — независимый проект, не связанный с FACEIT.</p></div></div>
+        <div class="card about-card">
+          <img src="icons/icon128.png" alt="" width="64" height="64">
+          <div><h3>Родной интерфейс. Больше контроля.</h3><p>Используется текущая сессия FACEIT в вашей вкладке. API-ключ не нужен, данные не отправляются третьим лицам.</p></div>
+        </div>
+        <div class="card"><h3>Приватность</h3><p class="muted">Настройки хранятся в chrome.storage.sync, кэш и метки отправленных коллов — в chrome.storage.local. Расширение не читает пароли и не запрашивает cookies API.</p></div>
+        <div class="card"><h3>Ограничения</h3><p class="muted">FACEIT может менять внутренний API и вёрстку. Роль, сила и hidden-pool признаки являются эвристическими оценками по доступной статистике.</p></div>
+      </section>
+
+      <footer class="main-foot"><span id="status" role="status"></span><span>FACEIT Lobby+ • v1.2.0</span></footer>
+    </main>
+  </div>
   <script src="lib/settings.js"></script>
   <script src="lib/maps.js"></script>
   <script src="options.js"></script>
