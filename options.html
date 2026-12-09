@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FACEIT Lobby+ — настройки</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <img src="icons/icon128.png" alt="" width="52" height="52">
+      <div>
+        <h1>FACEIT Lobby+</h1>
+        <p>Статистика лобби, пиковый Elo и автоматические действия.</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>Панель в лобби</h2>
+      <label class="row">
+        <span><strong>Последние 30 матчей</strong><small>W–L, Win Rate, K/D, K/R, ADR, HS% и форма.</small></span>
+        <input type="checkbox" data-setting="showStats">
+      </label>
+      <label class="row">
+        <span><strong>Пиковый Elo</strong><small>Показывать пик под текущим Elo каждого игрока.</small></span>
+        <input type="checkbox" data-setting="showPeak">
+      </label>
+      <label class="row">
+        <span><strong>FACEIT Rating</strong><small>Средний рейтинг за последние 30 матчей, если FACEIT его отдаёт.</small></span>
+        <input type="checkbox" data-setting="showRating">
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>Автоматизация</h2>
+      <label class="row">
+        <span><strong>Авто-принятие матча</strong><small>Нажимает Accept / Ready в окне подтверждения матча.</small></span>
+        <input type="checkbox" data-setting="autoAccept">
+      </label>
+      <label class="row inline">
+        <span>Задержка перед принятием</span>
+        <span class="unit"><input type="number" min="0" max="10000" step="100" data-setting="autoAcceptDelayMs"> мс</span>
+      </label>
+      <label class="row">
+        <span><strong>Авто-колл позиций</strong><small>Один раз отправляет сообщение для выпавшей карты в командный чат.</small></span>
+        <input type="checkbox" data-setting="autoCall">
+      </label>
+      <label class="row inline">
+        <span>Задержка после выбора карты</span>
+        <span class="unit"><input type="number" min="0" max="15000" step="100" data-setting="autoCallDelayMs"> мс</span>
+      </label>
+      <label class="row">
+        <span><strong>Уведомление об авто-принятии</strong><small>Показывает системное уведомление браузера.</small></span>
+        <input type="checkbox" data-setting="notifyAutoAccept">
+      </label>
+      <p class="hint">Авто-действия работают, пока открыта вкладка FACEIT. Если в поле чата уже есть ваш текст, расширение не будет его перезаписывать.</p>
+    </section>
+
+    <section class="card">
+      <h2>Коллы по картам</h2>
+      <p class="hint">Оставьте поле пустым, чтобы использовать стандартный колл. Поддерживается подстановка <code>{map}</code>.</p>
+      <div id="map-calls" class="map-grid"></div>
+    </section>
+
+    <div class="actions">
+      <button id="save" class="primary">Сохранить</button>
+      <button id="reset" class="secondary">Сбросить настройки</button>
+      <span id="status" role="status"></span>
+    </div>
+
+    <footer>
+      Расширение не связано с FACEIT. Использует ту же сессию и данные, что и сайт; не отправляет их третьим лицам.
+    </footer>
+  </main>
+  <script src="lib/settings.js"></script>
+  <script src="lib/maps.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

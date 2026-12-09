@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "FACEIT Lobby+",
+  "version": "1.0.0",
+  "description": "Последние 30 матчей, пиковый Elo, авто-принятие матча и авто-коллы позиций по карте в лобби FACEIT CS2.",
+  "permissions": [
+    "storage",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://www.faceit.com/*",
+    "https://faceit.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "FACEIT Lobby+",
+    "default_popup": "popup.html",
+    "default_icons": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.faceit.com/*",
+        "https://faceit.com/*"
+      ],
+      "js": [
+        "lib/settings.js",
+        "lib/stats.js",
+        "lib/maps.js",
+        "lib/faceit-api.js",
+        "content.js"
+      ],
+      "css": [
+        "styles.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
