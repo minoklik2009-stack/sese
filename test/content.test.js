@@ -5,6 +5,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const content = fs.readFileSync(path.join(root, "content.js"), "utf8");
+const nativeDom = fs.readFileSync(path.join(root, "lib/native-dom.js"), "utf8");
 
 test("DOM event helpers register standard lowercase event names", () => {
   assert.match(content, /key\.slice\(2\)\.toLowerCase\(\)/);
@@ -67,4 +68,21 @@ test("profile Max Elo and role panel are anchored to the header, never match his
   assert.match(content, /MatchHistory/);
   assert.match(content, /flp-profile-summary/);
   assert.ok(content.indexOf("const header = NativeDom.profileHeaderElement(document)") < content.indexOf("anchor.insertAdjacentElement(\"afterend\", block)"));
+});
+
+test("DOM-only player discovery keeps stats visible when the match API fails", () => {
+  assert.match(content, /NativeDom\.findAnyNickname\(row\)/);
+  assert.ok(!/if \(!state\.teams\.length\) \{\s*if \(state\.loading\) return bindings;/.test(content));
+  assert.match(nativeDom, /rowFromAvatar/);
+  assert.match(nativeDom, /findAnyNickname/);
+});
+
+test("FACEIT levels 1-10 and EXT-style 11-20 render independently in rows and profiles", () => {
+  assert.match(content, /renderNativeLevel/);
+  assert.match(content, /renderProfileLevel/);
+  assert.match(content, /Stats\.displayLevel/);
+  assert.match(content, /level > 10/);
+  assert.match(content, /showLevels/);
+  assert.match(nativeDom, /findSkillLevel/);
+  assert.match(nativeDom, /title, \[title\]/);
 });

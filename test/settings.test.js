@@ -6,6 +6,7 @@ test("defaults are safe and automation is configurable", () => {
   const settings = Settings.normalizeSettings();
   assert.equal(settings.showStats, true);
   assert.equal(settings.showPeak, true);
+  assert.equal(settings.showLevels, true);
   assert.equal(settings.autoAccept, true);
   assert.equal(settings.autoCall, true);
   assert.equal(settings.autoBan, false, "captain auto-ban must be opt-in");
@@ -42,6 +43,7 @@ test("normalizes captain veto priorities and opt-in analysis settings", () => {
     autoBanDelayMs: 10,
     autoBanMaps: ["de_nuke", "bad_map", "de_nuke", "MIRAGE"],
     showRoleAnalysis: false,
+    showLevels: false,
     highlightStrong: false,
     showHiddenPool: false
   });
@@ -49,6 +51,7 @@ test("normalizes captain veto priorities and opt-in analysis settings", () => {
   assert.equal(settings.autoBanDelayMs, 500);
   assert.deepEqual(settings.autoBanMaps, ["de_nuke", "de_mirage"]);
   assert.equal(settings.showRoleAnalysis, false);
+  assert.equal(settings.showLevels, false);
   assert.equal(settings.highlightStrong, false);
   assert.equal(settings.showHiddenPool, false);
   assert.deepEqual(Settings.normalizeSettings({ autoBanMaps: [] }).autoBanMaps, []);

@@ -45,6 +45,7 @@
     profile: null,
     profileError: null,
     profilePeakOwner: null,
+    profileLevelOwner: null,
     profileRoleOwner: null,
     selfId: null,
     selfProfile: null,
@@ -102,7 +103,7 @@
               nickname: player.nickname,
               elo: Stats.toNumber(player.elo),
               avatar: player.avatar || "",
-              level: Stats.toNumber(player.skillLevel ?? player.skill_level),
+              level: Stats.displayLevel(Stats.toNumber(player.skillLevel ?? player.skill_level), Stats.toNumber(player.elo)),
               loading: false,
               loaded: false,
               ratingLoaded: false,
@@ -170,6 +171,8 @@
     player.country = payload.country || player.country || null;
     const elo = Stats.toNumber(payload.games?.cs2?.faceit_elo ?? payload.games?.cs2?.faceitElo);
     if (elo !== null) player.elo = elo;
+    const level = Stats.toNumber(payload.games?.cs2?.skill_level ?? payload.games?.cs2?.skillLevel);
+    if (level !== null && level >= 1 && level <= 20) player.level = Stats.displayLevel(level, elo ?? player.elo);
   }
 
   function updateCaptainState() {
@@ -306,6 +309,7 @@
         state.benchmarkError = benchmark.ready ? null : benchmark.reason;
         applyBenchmarkComparisons();
         renderNativeCards();
+        renderProfileLevel();
         renderProfileRole();
       } catch (error) {
         state.benchmarkError = error?.message || String(error);
@@ -543,17 +547,20 @@
   }
 
   function domPlayerForRow(row) {
-    const nickname = NativeDom.nicknameElement(row)?.textContent?.trim();
+    const nickname = NativeDom.findAnyNickname(row);
     if (!nickname) return null;
     const key = NativeDom.normalizeNickname(nickname);
     let player = state.domPlayers.get(key);
     const eloNode = NativeDom.findEloElement(row, null);
     const elo = NativeDom.numberFromText(eloNode?.textContent);
+    const nativeLevel = NativeDom.findSkillLevel(row);
+    const level = Stats.displayLevel(nativeLevel, elo);
     if (!player) {
       player = {
         id: null,
         nickname,
         elo,
+        level,
         loading: false,
         loaded: false,
         ratingLoaded: false,
@@ -579,15 +586,23 @@
     } else {
       player.nickname = nickname;
       if (elo !== null) player.elo = elo;
+      if (level !== null) player.level = level;
     }
     return player;
+  }
+
+  function hydratePlayerFromRow(player, row) {
+    if (!player || !row) return;
+    const elo = NativeDom.numberFromText(NativeDom.findEloElement(row, player.elo)?.textContent);
+    const nativeLevel = NativeDom.findSkillLevel(row);
+    if (elo !== null) player.elo = elo;
+    if (nativeLevel !== null || elo !== null) player.level = Stats.displayLevel(nativeLevel ?? player.level, elo ?? player.elo);
   }
 
   function rowsWithPlayers() {
     const rows = NativeDom.allNativeRows(document);
     const bindings = [];
     if (!state.teams.length) {
-      if (state.loading) return bindings;
       for (const row of rows) {
         const player = domPlayerForRow(row);
         if (player) bindings.push({ row, player });
@@ -603,6 +618,7 @@
         const row = NativeDom.findRowForPlayer(player, teamRows, document);
         if (!row || used.has(row)) return;
         used.add(row);
+        hydratePlayerFromRow(player, row);
         bindings.push({ row, player });
       });
     }
@@ -643,6 +659,16 @@
 
   function playerBadges(player) {
     const badges = [];
+    if (player.country) badges.push(el("span", {
+      class: "flp-player-badge country",
+      text: String(player.country).toUpperCase(),
+      title: "Страна игрока"
+    }));
+    if (state.settings.showRoleAnalysis && player.roleAnalysis?.ready) badges.push(el("span", {
+      class: "flp-player-badge role",
+      text: player.roleAnalysis.roleLabel,
+      title: Roles.tooltip(player.roleAnalysis, player.roleComparison)
+    }));
     if (state.settings.highlightStrong && player.strong) {
       badges.push(el("span", {
         class: "flp-player-badge strong",
@@ -739,6 +765,8 @@
     if (summary) {
       if (state.settings.showStats) {
         cells.push(
+          nativeCell("Elo", player.elo, 0, "", "Текущее Elo FACEIT"),
+          nativeCell("Avg K", summary.avgKills, 1, "", "Среднее количество убийств за матч"),
           recordCell(summary),
           nativeCell("WR", summary.winRate, 0, "winRate", "Win rate по известным результатам"),
           nativeCell("K/D", summary.kd, 2, "kd", "Суммарные kills / deaths"),
@@ -763,7 +791,7 @@
         }
       }
     } else if (state.settings.showStats) {
-      for (const label of ["W–L", "WR", "K/D", "K/R", "ADR", "HS%"]) {
+      for (const label of ["Elo", "Avg K", "W–L", "WR", "K/D", "K/R", "ADR", "HS%"]) {
         cells.push(el("div", { className: "flp-native-cell" }, [
           el("span", { className: "flp-native-value flp-muted", text: "—" }),
           el("span", { className: "flp-native-label", text: label })
@@ -819,34 +847,44 @@
     anchor.insertAdjacentElement("afterend", marker);
   }
 
-  function renderNativePeak(row, player) {
-    const existing = row.querySelector("[data-flp-native-peak]");
-    if (!state.settings.showPeak) {
+  function levelTitle(level, elo) {
+    const meta = Stats.levelMeta(level);
+    if (!meta) return "Уровень FACEIT недоступен";
+    if (level <= 10) return `Уровень FACEIT: ${level} из 10`;
+    const range = meta.max === null ? `${Stats.format(meta.min)}+ Elo` : `${Stats.format(meta.min)}–${Stats.format(meta.max)} Elo`;
+    return `Неофициальный EXT-уровень ${level} • ${range}${elo !== null && elo !== undefined ? ` • текущее Elo ${Stats.format(elo)}` : ""}`;
+  }
+
+  function renderNativeLevel(row, player) {
+    const existing = row.querySelector("[data-flp-native-level]");
+    const level = Stats.displayLevel(player?.level, player?.elo);
+    if (!state.settings.showLevels || !Number.isInteger(level) || level < 1 || level > 20) {
       existing?.remove();
       return;
     }
-    const anchor = NativeDom.findEloElement(row, player.elo);
-    if (!anchor) {
-      existing?.remove();
-      return;
-    }
-    if (existing
-      && existing.getAttribute("data-flp-native-peak") === playerKey(player)
-      && existing.previousElementSibling === anchor) {
-      existing.textContent = peakText(player);
-      existing.title = peakTitle(player);
+    const anchor = NativeDom.findNicknameElement(row, player.nickname) || NativeDom.findAnyNickname(row);
+    const anchorElement = typeof anchor === "string" ? null : anchor;
+    if (!anchorElement && !row) return;
+    if (existing && existing.getAttribute("data-flp-native-level") === playerKey(player)
+      && existing.getAttribute("data-level") === String(level)) {
+      existing.textContent = `Ур. ${level}`;
+      existing.title = levelTitle(level, player.elo);
+      existing.style.setProperty("--flp-level-color", Stats.levelColor(level));
       return;
     }
     existing?.remove();
     const marker = el("span", {
-      class: "flp-native-peak",
-      dataset: { flpNativePeak: playerKey(player) },
-      text: peakText(player),
-      title: peakTitle(player),
+      class: `flp-native-level${level > 10 ? " is-extended" : ""}`,
+      text: `Ур. ${level}`,
+      title: levelTitle(level, player.elo),
       role: "note"
     });
-    marker.setAttribute("data-flp-native-peak", playerKey(player));
-    placeAfterNativeElo(anchor, marker);
+    marker.setAttribute("data-flp-native-level", playerKey(player));
+    marker.setAttribute("data-level", String(level));
+    marker.setAttribute("aria-label", levelTitle(level, player.elo));
+    marker.style.setProperty("--flp-level-color", Stats.levelColor(level));
+    if (anchorElement?.parentElement) anchorElement.parentElement.insertBefore(marker, anchorElement.nextSibling);
+    else row.appendChild(marker);
   }
 
   function renderNativeCards() {
@@ -856,6 +894,7 @@
     applyBenchmarkComparisons();
     for (const { row, player } of rowsWithPlayers()) {
       const compact = !row.querySelector('[class*="ListContentPlayer__Body"]');
+      row.classList.add("flp-native-row");
       row.classList.toggle("flp-strong-player", !!(state.settings.highlightStrong && player.strong));
       row.classList.toggle("flp-compact-row", compact);
       let host = row.querySelector("[data-flp-native-stats]");
@@ -879,7 +918,7 @@
       } else {
         host?.remove();
       }
-      renderNativePeak(row, player);
+      renderNativeLevel(row, player);
       state.rowBindings.set(row, player);
       if (!state.teams.length && !player.loading && !player.loaded) void loadPlayer(player);
     }
@@ -889,13 +928,18 @@
   }
 
   function clearNativeDecorations() {
-    document.querySelectorAll("[data-flp-native-stats], [data-flp-native-peak]").forEach((node) => node.remove());
+    document.querySelectorAll("[data-flp-native-stats], [data-flp-native-peak], [data-flp-native-level]").forEach((node) => node.remove());
     document.querySelectorAll(".flp-strong-player").forEach((node) => node.classList.remove("flp-strong-player"));
   }
 
   function clearProfilePeak() {
     state.profilePeakOwner?.element.remove();
     state.profilePeakOwner = null;
+  }
+
+  function clearProfileLevel() {
+    state.profileLevelOwner?.element.remove();
+    state.profileLevelOwner = null;
   }
 
   function clearProfileRole() {
@@ -932,6 +976,42 @@
     marker.setAttribute("data-flp-profile-peak", state.profileNickname);
     placeAfterNativeElo(anchor, marker);
     state.profilePeakOwner = { nickname: state.profileNickname, anchor, element: marker };
+  }
+
+  function renderProfileLevel() {
+    const profile = state.profile;
+    const level = Stats.displayLevel(profile?.level, profile?.elo);
+    if (!state.profileNickname || !state.settings?.showLevels || !Number.isInteger(level) || level < 1 || level > 20) {
+      clearProfileLevel();
+      return;
+    }
+    const header = NativeDom.profileHeaderElement(document);
+    const anchor = state.profilePeakOwner?.anchor.isConnected
+      ? state.profilePeakOwner.anchor
+      : NativeDom.findProfileEloElement(document, profile.elo) || header;
+    if (!anchor) return;
+    const owner = state.profileLevelOwner;
+    if (owner?.element.isConnected && owner.anchor === anchor && owner.nickname === state.profileNickname
+      && owner.element.getAttribute("data-level") === String(level)) {
+      owner.element.textContent = `Ур. ${level}`;
+      owner.element.title = levelTitle(level, profile.elo);
+      owner.element.style.setProperty("--flp-level-color", Stats.levelColor(level));
+      return;
+    }
+    clearProfileLevel();
+    const marker = el("span", {
+      class: `flp-profile-level${level > 10 ? " is-extended" : ""}`,
+      text: `Ур. ${level}`,
+      title: levelTitle(level, profile.elo),
+      role: "note"
+    });
+    marker.setAttribute("data-flp-profile-level", state.profileNickname);
+    marker.setAttribute("data-level", String(level));
+    marker.setAttribute("aria-label", levelTitle(level, profile.elo));
+    marker.style.setProperty("--flp-level-color", Stats.levelColor(level));
+    if (anchor === header) header.appendChild(marker);
+    else anchor.insertAdjacentElement("afterend", marker);
+    state.profileLevelOwner = { nickname: state.profileNickname, anchor, element: marker };
   }
 
   function renderProfileRole() {
@@ -1021,7 +1101,29 @@
     state.profile = null;
     state.profileError = null;
     clearProfilePeak();
+    clearProfileLevel();
     clearProfileRole();
+    const header = NativeDom.profileHeaderElement(document);
+    const headerLevel = NativeDom.findSkillLevel(header);
+    const domElo = NativeDom.numberFromText(NativeDom.findProfileEloElement(document, null)?.textContent);
+    // Paint the level from FACEIT's own header immediately. A slow or failed
+    // profile request must not make the extension appear absent.
+    state.profile = {
+      id: null,
+      nickname,
+      elo: domElo,
+      level: Stats.displayLevel(headerLevel, domElo),
+      loading: true,
+      loaded: false,
+      peak: null,
+      peakApproximate: false,
+      roleAnalysis: null,
+      roleComparison: null,
+      error: null,
+      partialErrors: [],
+      stale: false
+    };
+    renderProfileLevel();
     try {
       const result = await Api.getPlayerByNickname(nickname, { force });
       if (token !== state.profileToken || state.profileNickname !== nickname) return;
@@ -1031,6 +1133,10 @@
         id: payload.id,
         nickname: payload.nickname || nickname,
         elo: Stats.toNumber(payload.games?.cs2?.faceit_elo ?? payload.games?.cs2?.faceitElo),
+        level: Stats.displayLevel(
+          Stats.toNumber(payload.games?.cs2?.skill_level ?? payload.games?.cs2?.skillLevel) ?? headerLevel,
+          Stats.toNumber(payload.games?.cs2?.faceit_elo ?? payload.games?.cs2?.faceitElo) ?? domElo
+        ),
         loading: true,
         loaded: false,
         peak: null,
@@ -1082,6 +1188,7 @@
       profile.loading = false;
       applyBenchmarkComparisons();
       renderProfilePeak();
+      renderProfileLevel();
       renderProfileRole();
       if (state.settings.showRanks && profile.region) void loadProfileRanks(profile);
     } catch (error) {
@@ -1090,7 +1197,8 @@
       state.profile = {
         id: null,
         nickname,
-        elo: null,
+        elo: domElo,
+        level: Stats.displayLevel(headerLevel, domElo),
         loading: false,
         loaded: true,
         peak: null,
@@ -1102,6 +1210,7 @@
         stale: false
       };
       renderProfilePeak();
+      renderProfileLevel();
       renderProfileRole();
     }
   }
@@ -1112,6 +1221,7 @@
       state.scanTimer = null;
       renderNativeCards();
       renderProfilePeak();
+      renderProfileLevel();
       renderProfileRole();
     }, SCAN_DEBOUNCE_MS);
   }
@@ -1471,6 +1581,7 @@
       state.profile = null;
       state.profileError = null;
       clearProfilePeak();
+      clearProfileLevel();
       clearProfileRole();
       if (profileNickname) loadProfile(profileNickname);
     }
@@ -1484,6 +1595,7 @@
     }
     if (profileNickname) {
       renderProfilePeak();
+      renderProfileLevel();
       renderProfileRole();
     }
   }
@@ -1530,6 +1642,7 @@
     if (!settings.autoAccept || !settings.autoAcceptCancelable) cancelAutoAccept();
     renderNativeCards();
     renderProfilePeak();
+    renderProfileLevel();
     renderProfileRole();
     if (settings.showGlobalBenchmark && (settings.showRoleAnalysis || settings.highlightStrong)) void ensureBenchmark();
     if (settings.showEncounters) void ensureSelfHistory();
@@ -1577,11 +1690,11 @@
     const observer = new MutationObserver((mutations) => {
       const relevant = mutations.some((mutation) => {
         const target = mutation.target;
-        if (target?.closest?.("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak], [data-flp-profile-roles], [data-flp-accept-notice], [data-flp-connect]")) return false;
+        if (target?.closest?.("[data-flp-native-stats], [data-flp-native-peak], [data-flp-native-level], [data-flp-profile-peak], [data-flp-profile-level], [data-flp-profile-roles], [data-flp-accept-notice], [data-flp-connect]")) return false;
         return [...mutation.addedNodes].some((node) => {
           if (!(node instanceof Element)) return false;
-          if (node.matches("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak], [data-flp-profile-roles], [data-flp-accept-notice], [data-flp-connect]")) return false;
-          return !node.querySelector("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak], [data-flp-profile-roles], [data-flp-accept-notice], [data-flp-connect]");
+          if (node.matches("[data-flp-native-stats], [data-flp-native-peak], [data-flp-native-level], [data-flp-profile-peak], [data-flp-profile-level], [data-flp-profile-roles], [data-flp-accept-notice], [data-flp-connect]")) return false;
+          return !node.querySelector("[data-flp-native-stats], [data-flp-native-peak], [data-flp-native-level], [data-flp-profile-peak], [data-flp-profile-level], [data-flp-profile-roles], [data-flp-accept-notice], [data-flp-connect]");
         });
       });
       if (relevant) scheduleScan();

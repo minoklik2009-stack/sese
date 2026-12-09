@@ -41,13 +41,16 @@ test("reads localized Elo numbers without inventing values", () => {
 });
 
 test("native roster selectors exclude site chrome contexts", () => {
-  for (const selector of ['[role="menu"]', '[class*="Dropdown"]', '[class*="Chat"]', '[class*="Header"]']) {
+  for (const selector of ['[role="menu"]', '[class*="Dropdown"]', '[class*="Chat"]', '[class*="SiteHeader"]']) {
     assert.ok(NativeDom.SELECTORS.nonRoster.includes(selector));
   }
+  assert.ok(!NativeDom.SELECTORS.nonRoster.includes('[class*="Header"]'), "player-card headers must remain discoverable");
   assert.ok(NativeDom.SELECTORS.row.includes("ListContentPlayer__Background"));
   assert.ok(NativeDom.SELECTORS.row.includes("MatchRoom"));
   assert.ok(NativeDom.SELECTORS.row.includes("PlayerRow"));
   assert.ok(NativeDom.SELECTORS.nickname.includes("Nickname__Name"));
   assert.equal(typeof NativeDom.findRowByNickname, "function");
+  assert.equal(typeof NativeDom.findAnyNickname, "function");
+  assert.equal(typeof NativeDom.findSkillLevel, "function");
   assert.equal(typeof NativeDom.profileHeaderElement, "function");
 });

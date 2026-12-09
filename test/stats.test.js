@@ -23,6 +23,24 @@ function row(overrides = {}) {
   };
 }
 
+test("maps official and EXT-style post-10 levels at every boundary", () => {
+  const cases = [
+    [500, 1], [501, 2], [750, 2], [751, 3], [900, 3], [901, 4],
+    [1050, 4], [1051, 5], [1200, 5], [1201, 6], [1350, 6], [1351, 7],
+    [1530, 7], [1531, 8], [1750, 8], [1751, 9], [2000, 9], [2001, 10],
+    [2150, 10], [2151, 11], [2385, 11], [2386, 12], [2620, 12], [2621, 13],
+    [2855, 13], [2856, 14], [3000, 14], [3001, 15], [3235, 15], [3236, 16],
+    [3470, 16], [3471, 17], [3705, 17], [3706, 18], [3940, 18], [3941, 19],
+    [4175, 19], [4176, 20], [9000, 20]
+  ];
+  for (const [elo, level] of cases) assert.equal(Stats.levelFromElo(elo), level, `${elo} Elo`);
+  assert.equal(Stats.displayLevel(10, 2400), 12);
+  assert.equal(Stats.displayLevel(7, null), 7);
+  assert.equal(Stats.displayLevel(null, 1800), 9);
+  assert.equal(Stats.levelMeta(20).max, null);
+  assert.notEqual(Stats.levelColor(11), Stats.levelColor(20));
+});
+
 test("summarizes the last 30 with weighted ADR and ratio totals", () => {
   const result = Stats.summarizeRecent([
     row(),
