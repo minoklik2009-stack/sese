@@ -10,8 +10,15 @@ test("defaults are safe and automation is configurable", () => {
   assert.equal(settings.autoCall, true);
   assert.equal(settings.autoBan, false, "captain auto-ban must be opt-in");
   assert.equal(settings.showRoleAnalysis, true);
+  assert.equal(settings.showGlobalBenchmark, true);
+  assert.equal(settings.showMapStats, true);
+  assert.equal(settings.showEncounters, true);
+  assert.equal(settings.showRanks, true);
   assert.equal(settings.highlightStrong, true);
   assert.equal(settings.showHiddenPool, true);
+  assert.equal(settings.autoAcceptParty, false);
+  assert.equal(settings.autoCopyConnect, false);
+  assert.equal(settings.autoAcceptCancelable, true);
   assert.deepEqual(settings.autoBanMaps, ["de_mirage", "de_dust2", "de_inferno"]);
   assert.deepEqual(settings.customCalls, {});
 });

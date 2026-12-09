@@ -100,3 +100,61 @@ test("lifetime stats use the CS2 endpoint and retain the lifetime block", async 
     restore();
   }
 });
+
+test("bulk player summaries use a same-origin POST and parse current Elo", async () => {
+  const restore = installChrome();
+  const previousFetch = global.fetch;
+  let request;
+  global.fetch = async (url, options) => {
+    request = { url, options };
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      async json() {
+        return { payload: [{ id: "summary-p1", nickname: "One", games: { cs2: { faceit_elo: 1850, skill_level: 7, region: "EU" } } }] };
+      }
+    };
+  };
+  try {
+    const result = await Api.getPlayerSummaries(["summary-p1"]);
+    assert.equal(request.url, "https://www.faceit.com/api/user-summary/v2/list");
+    assert.equal(request.options.method, "POST");
+    assert.deepEqual(JSON.parse(request.options.body), { ids: ["summary-p1"] });
+    assert.equal(Api.parsePlayerSummaries(result.data).get("summary-p1").elo, 1850);
+  } finally {
+    global.fetch = previousFetch;
+    restore();
+  }
+});
+
+test("match history requests finished CS2 rosters for encounters and benchmarks", async () => {
+  const restore = installChrome();
+  const previousFetch = global.fetch;
+  let request;
+  global.fetch = async (url) => {
+    request = new URL(url);
+    return { ok: true, status: 200, headers: new Headers(), async json() { return { payload: [] }; } };
+  };
+  try {
+    await Api.getMatchHistory("history-player");
+    assert.equal(request.pathname, "/api/match-history/v5/players/history-player/history");
+    assert.equal(request.searchParams.get("size"), "100");
+    assert.ok(request.searchParams.get("from"));
+    assert.ok(request.searchParams.get("to"));
+  } finally {
+    global.fetch = previousFetch;
+    restore();
+  }
+});
+
+test("ranking parser rejects missing and zero positions", () => {
+  assert.equal(Api.parseRanking({ payload: { position: "42" } }), 42);
+  assert.equal(Api.parseRanking({ position: 0 }), null);
+  assert.equal(Api.parseRanking(null), null);
+});
+
+test("bulk lifetime details retain extended fields for role analysis", () => {
+  const details = Api.parseLifetimeBulkDetails([{ _id: { playerId: "detail-p1" }, lifetime: { m1: "100", "Sniper Kill Rate": "0.12" } }]);
+  assert.equal(details.get("detail-p1")["Sniper Kill Rate"], "0.12");
+});

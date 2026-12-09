@@ -20,7 +20,38 @@ test("captain veto re-checks match and session immediately before clicking", () 
 
 test("role and hidden-pool rendering remain inside native card hosts", () => {
   assert.match(content, /row\.appendChild\(host\)/);
-  assert.match(content, /Roles\.compareToPeers/);
+  assert.match(content, /Roles\.compareToEloPeers/);
   assert.match(content, /Roles\.detectHiddenPool/);
   assert.ok(!content.includes("faceit-lobby-plus-root"));
+});
+
+test("role comparison is backed by the cross-lobby benchmark, never roster peers", () => {
+  assert.match(content, /Benchmark\.buildBenchmark/);
+  assert.match(content, /Benchmark\.compare/);
+  assert.ok(!content.includes("Roles.compareToPeers"));
+  assert.ok(!/const peers = players\s*\.filter\(\(peer\) => peer !== player\)/.test(content));
+});
+
+test("native profile includes own-role analysis and optional ranks", () => {
+  assert.match(content, /data-flp-profile-roles/);
+  assert.match(content, /Моя роль по статистике/);
+  assert.match(content, /Api\.getRanking/);
+});
+
+test("new automation is opt-in where it changes external state", () => {
+  assert.match(content, /autoAcceptParty/);
+  assert.match(content, /autoCopyConnect/);
+  assert.match(content, /Connect\.extractConnectCommand/);
+  assert.match(content, /state\.acceptCancelled/);
+});
+
+test("match-ready notifications do not depend on auto-accept being enabled", () => {
+  assert.match(content, /if \(!state\.settings\?\.autoAccept\) cancelAutoAccept\(\);/);
+  assert.match(content, /if \(state\.settings\.autoAccept\) scheduleAccept\(accept\);/);
+  assert.ok(content.indexOf("notifyMatchReady") < content.indexOf("if (state.settings.autoAccept) scheduleAccept(accept)"));
+});
+
+test("map stats and encounters can render without the core stats toggle", () => {
+  assert.match(content, /state\.settings\.showMapStats \|\| state\.settings\.showEncounters/);
+  assert.match(content, /if \(state\.settings\.showMapStats\)/);
 });

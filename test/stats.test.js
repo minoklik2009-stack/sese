@@ -95,3 +95,68 @@ test("handles empty and partial payloads without inventing stats", () => {
   assert.equal(Stats.peakFromSeasons(null), null);
   assert.equal(Stats.peakFromHistory(null), null);
 });
+
+test("mapping labels unlock extended role metrics without changing core fields", () => {
+  Stats.configureMapping({ payload: { i20: "Entry Rate", i21: "Entry Success Rate", i22: "Sniper Kill Rate" } });
+  const result = Stats.summarizeRecent([row({ i20: "0.22", i21: "0.55", i22: "0.12" })], 30);
+  assert.equal(result.entryRate, 22);
+  assert.equal(result.entrySuccessRate, 55);
+  assert.equal(result.sniperKillRate, 12);
+  assert.equal(result.kd, 2);
+});
+
+test("recent summary includes 24-hour activity and per-map performance", () => {
+  const now = Date.now();
+  const result = Stats.summarizeRecent([
+    row({ date: now - 60 * 60 * 1000, i1: "de_mirage", i6: 20, i8: 10, i10: 1 }),
+    row({ date: now - 2 * 60 * 60 * 1000, i1: "de_mirage", i6: 10, i8: 10, i10: 0 }),
+    row({ date: now - 3 * 86400000, i1: "de_inferno", i6: 30, i8: 10, i10: 1 })
+  ], 30);
+  assert.equal(result.matches24h, 2);
+  assert.equal(result.kd24h, 1.5);
+  assert.equal(result.mapStats.de_mirage.matches, 2);
+  assert.equal(result.mapStats.de_mirage.winRate, 50);
+  assert.equal(result.mapStats.de_inferno.matches, 1);
+});
+
+test("lifetime metrics preserve opening, sniper, utility and clutch evidence", () => {
+  const metrics = Stats.parseLifetimeMetrics({
+    payload: {
+      lifetime: {
+        Matches: "200",
+        "Average K/D Ratio": "1.2",
+        "Entry Rate": "0.2",
+        "Entry Success Rate": "0.55",
+        "Sniper Kill Rate": "0.1",
+        "Flash Success Rate": "0.5",
+        "Utility Damage per Round": "4.2",
+        "1v1 Win Rate": "0.4",
+        "1v2 Win Rate": "0.2"
+      }
+    }
+  });
+  assert.equal(metrics.matches, 200);
+  assert.equal(metrics.entryRate, 20);
+  assert.equal(metrics.sniperKillRate, 10);
+  assert.equal(metrics.oneVOneWinRate, 40);
+  assert.equal(Stats.lifetimeSummary(metrics).matches, 200);
+});
+
+test("match history builds teammate and opponent encounter evidence", () => {
+  const history = Stats.parseMatchHistory({ payload: [{
+    match_id: "m1",
+    game: "cs2",
+    state: "finished",
+    winner: "faction1",
+    teams: {
+      faction1: { id: "faction1", roster: [{ id: "self", nickname: "me" }, { id: "friend", nickname: "Friend" }] },
+      faction2: { id: "faction2", roster: [{ id: "rival", nickname: "Rival" }] }
+    }
+  }] });
+  assert.equal(history.length, 1);
+  const encounters = Stats.buildEncounters(history, "self");
+  assert.equal(encounters.get("friend").withCount, 1);
+  assert.equal(encounters.get("friend").withWins, 1);
+  assert.equal(encounters.get("rival").againstCount, 1);
+  assert.equal(encounters.get("rival").againstWins, 0);
+});

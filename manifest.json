@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "FACEIT Lobby+",
-  "version": "1.2.0",
-  "description": "Нативная статистика FACEIT CS2, анализ роли и силы, hidden-pool признаки, авто-бан карт капитаном, авто-принятие и авто-коллы.",
+  "version": "1.3.0",
+  "description": "Нативная статистика FACEIT CS2, роли и сравнение в Elo-выборке, карты, встречи, ранги, hidden-pool признаки и безопасная автоматизация.",
   "permissions": [
     "storage",
-    "notifications"
+    "notifications",
+    "clipboardWrite"
   ],
   "host_permissions": [
     "https://www.faceit.com/*",
@@ -44,6 +45,8 @@
         "lib/faceit-api.js",
         "lib/native-dom.js",
         "lib/roles.js",
+        "lib/benchmark.js",
+        "lib/connect.js",
         "lib/veto.js",
         "content.js"
       ],

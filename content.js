@@ -8,6 +8,8 @@
   const NativeDom = globalThis.FaceitLobbyNativeDom;
   const Roles = globalThis.FaceitLobbyRoles;
   const Veto = globalThis.FaceitLobbyVeto;
+  const Benchmark = globalThis.FaceitLobbyBenchmark;
+  const Connect = globalThis.FaceitLobbyConnect;
 
   const SENT_PREFIX = "flp:sent:";
   const MAX_SENT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -32,14 +34,28 @@
     mapSince: 0,
     sentCalls: new Set(),
     accepting: new WeakSet(),
+    acceptCancelled: new WeakSet(),
+    acceptPending: null,
+    notifiedReady: new Set(),
+    copiedConnect: new Set(),
+    connectAttempts: new Map(),
     autoCallRunning: false,
     retryTimer: null,
     scanTimer: null,
     profile: null,
     profileError: null,
     profilePeakOwner: null,
+    profileRoleOwner: null,
     selfId: null,
+    selfProfile: null,
     selfLoading: false,
+    selfPromise: null,
+    benchmark: null,
+    benchmarkPromise: null,
+    benchmarkError: null,
+    selfHistoryPromise: null,
+    encounters: new Map(),
+    mappingPromise: null,
     isCaptain: false,
     vetoPending: null,
     vetoBanKeys: new Set(),
@@ -99,6 +115,8 @@
               swing: null,
               activatedAt: player.activated_at || player.activatedAt || null,
               lifetimeMatches: null,
+              lifetime: null,
+              encounter: null,
               roleAnalysis: null,
               roleComparison: null,
               hiddenPool: null,
@@ -136,6 +154,9 @@
         : "Максимальный Elo по elo_highest сезонов FACEIT и последним 100 матчам.");
     }
     if (player.roleAnalysis?.ready) parts.push(Roles.tooltip(player.roleAnalysis, player.roleComparison));
+    if (player.encounter) {
+      parts.push(`Встречи в вашей истории: вместе ${player.encounter.withCount}, против ${player.encounter.againstCount}.`);
+    }
     if (player.hiddenPool) parts.push(`Возможен hidden pool: ${player.hiddenPool.signals.join(", ")}. Это не доказательство.`);
     if (player.stale) parts.push("Часть данных взята из локального кэша.");
     if (player.error) parts.push(player.error);
@@ -157,38 +178,160 @@
   }
 
   async function ensureSelfId() {
-    if (state.selfId || state.selfLoading) return;
+    if (state.selfPromise) return state.selfPromise;
+    if (state.selfId) return state.selfId;
     state.selfLoading = true;
-    try {
-      const result = await Api.getCurrentUser();
-      const payload = result.data?.payload || result.data;
-      state.selfId = payload?.id || payload?.user?.id || null;
-      updateCaptainState();
-    } catch {
-      state.selfId = null;
-      state.isCaptain = false;
-    } finally {
-      state.selfLoading = false;
+    state.selfPromise = (async () => {
+      try {
+        const result = await Api.getCurrentUser();
+        const payload = result.data?.payload || result.data;
+        state.selfProfile = payload || null;
+        state.selfId = payload?.id || payload?.user?.id || null;
+        updateCaptainState();
+        return state.selfId;
+      } catch {
+        state.selfId = null;
+        state.isCaptain = false;
+        return null;
+      } finally {
+        state.selfLoading = false;
+      }
+    })();
+    return state.selfPromise;
+  }
+
+  function ensureStatMapping() {
+    if (state.mappingPromise) return state.mappingPromise;
+    state.mappingPromise = Api.getStatMapping()
+      .then((result) => Stats.configureMapping(result.data))
+      .catch(() => 0);
+    return state.mappingPromise;
+  }
+
+  function needsLifetimeStats() {
+    return !!(state.settings?.showHiddenPool || state.settings?.showRoleAnalysis || state.settings?.highlightStrong);
+  }
+
+  function refreshRoleAnalysis(player) {
+    if (!player?.summary) return;
+    const enabled = state.settings.showRoleAnalysis || state.settings.highlightStrong || state.settings.showHiddenPool;
+    player.roleAnalysis = enabled
+      ? Roles.analyze({ summary: player.summary, lifetime: player.lifetime, elo: player.elo, rating: player.rating })
+      : null;
+    if (state.settings.showHiddenPool) {
+      player.hiddenPool = Roles.detectHiddenPool({
+        activatedAt: player.activatedAt,
+        lifetimeMatches: player.lifetimeMatches,
+        elo: player.elo,
+        summary: player.summary,
+        rating: player.rating,
+        analysis: player.roleAnalysis
+      });
     }
+    applyBenchmarkComparisons();
   }
 
   async function hydrateLifetimeStats(force = false) {
     const matchId = state.matchId;
     const targets = allPlayers().filter((player) => player.id);
-    if (!matchId || !targets.length || !state.settings?.showHiddenPool) return;
+    if (!matchId || !targets.length || !needsLifetimeStats()) return;
+    if (!force && state.lifetimeStale && targets.every((player) => player.lifetime !== null)) return;
     try {
       const result = await Api.getLifetimeBundle(matchId, targets.map((player) => player.id), { force });
       if (state.matchId !== matchId) return;
-      const matches = Api.parseLifetimeBulk(result.data);
+      const counts = Api.parseLifetimeBulk(result.data);
+      const details = Api.parseLifetimeBulkDetails(result.data);
       state.lifetimeStale = !!result.stale;
       for (const player of targets) {
         if (!isCurrentPlayer(player)) continue;
-        const count = matches.get(String(player.id));
+        const count = counts.get(String(player.id));
         if (Number.isFinite(count)) player.lifetimeMatches = count;
+        const lifetime = Stats.parseLifetimeMetrics(details.get(String(player.id)));
+        if (lifetime) player.lifetime = lifetime;
       }
     } catch {
       // Missing lifetime evidence must never create a hidden-pool label.
       state.lifetimeStale = false;
+    }
+  }
+
+  function applyEncounters() {
+    for (const player of allPlayers()) {
+      player.encounter = state.settings.showEncounters ? state.encounters.get(String(player.id)) || null : null;
+    }
+  }
+
+  async function ensureSelfHistory() {
+    if (!state.settings?.showEncounters && !state.settings?.showGlobalBenchmark) return null;
+    const selfId = await ensureSelfId();
+    if (!selfId) return null;
+    if (state.selfHistoryPromise) return state.selfHistoryPromise;
+    state.selfHistoryPromise = (async () => {
+      try {
+        const result = await Api.getMatchHistory(selfId);
+        const matches = Stats.parseMatchHistory(result.data);
+        state.encounters = Stats.buildEncounters(matches, selfId);
+        applyEncounters();
+        renderNativeCards();
+        return matches;
+      } catch {
+        return null;
+      }
+    })();
+    return state.selfHistoryPromise;
+  }
+
+  function selfElo() {
+    const fromProfile = Stats.toNumber(state.selfProfile?.games?.cs2?.faceit_elo ?? state.selfProfile?.games?.cs2?.faceitElo);
+    if (fromProfile !== null) return fromProfile;
+    return allPlayers().find((player) => player.id === state.selfId)?.elo ?? null;
+  }
+
+  async function ensureBenchmark() {
+    if (!state.settings?.showGlobalBenchmark || (!state.settings?.showRoleAnalysis && !state.settings?.highlightStrong)) return;
+    const selfId = await ensureSelfId();
+    if (!selfId || state.benchmarkPromise) return;
+    if (state.benchmark?.ready && Date.now() - state.benchmark.builtAt < 6 * 60 * 60 * 1000) return;
+    state.benchmarkPromise = (async () => {
+      try {
+        await ensureStatMapping();
+        const benchmark = await Benchmark.buildBenchmark({
+          api: Api,
+          stats: Stats,
+          roles: Roles,
+          selfId,
+          selfElo: selfElo()
+        });
+        state.benchmark = benchmark.ready ? benchmark : null;
+        state.benchmarkError = benchmark.ready ? null : benchmark.reason;
+        applyBenchmarkComparisons();
+        renderNativeCards();
+        renderProfileRole();
+      } catch (error) {
+        state.benchmarkError = error?.message || String(error);
+      } finally {
+        state.benchmarkPromise = null;
+      }
+    })();
+    return state.benchmarkPromise;
+  }
+
+  function applyBenchmarkComparisons() {
+    for (const player of allPlayers()) {
+      player.roleComparison = state.settings?.showGlobalBenchmark && player.roleAnalysis?.ready
+        ? Benchmark.compare(player.roleAnalysis, state.benchmark, Roles)
+        : Roles.compareToEloPeers(player.roleAnalysis, []);
+      player.strong = state.settings?.highlightStrong && Roles.isStrong({
+        elo: player.elo,
+        summary: player.summary,
+        analysis: player.roleAnalysis,
+        comparison: player.roleComparison
+      });
+    }
+    if (state.profile?.roleAnalysis) {
+      state.profile.roleComparison = state.settings?.showGlobalBenchmark
+        ? Benchmark.compare(state.profile.roleAnalysis, state.benchmark, Roles)
+        : Roles.compareToEloPeers(state.profile.roleAnalysis, []);
     }
   }
 
@@ -203,12 +346,16 @@
       if (token !== state.loadToken || state.matchId !== matchId) return;
       state.payload = result.data;
       updateCaptainState();
-      void ensureSelfId();
+      void ensureStatMapping();
+      void ensureSelfId().then(() => {
+        void ensureSelfHistory();
+        void ensureBenchmark();
+      });
       state.teams = normalizeTeams(result.data);
       state.players = new Map(allPlayers().map((player) => [player.id, player]));
       state.domPlayers.clear();
       state.lifetimeStale = false;
-      state.lifetimePromise = state.settings.showHiddenPool ? hydrateLifetimeStats(force) : null;
+      state.lifetimePromise = needsLifetimeStats() ? hydrateLifetimeStats(force) : null;
       state.mapId = Maps.extractPickedMap(result.data) || Maps.detectMapFromDom(document);
       state.mapSince = state.mapId ? Date.now() : 0;
       if (!state.teams.length) {
@@ -270,6 +417,8 @@
       const lifetime = bundle.lifetime?.data?.payload?.lifetime
         || bundle.lifetime?.data?.lifetime
         || null;
+      await ensureStatMapping();
+      if (!isCurrentPlayer(player)) return;
       const errors = [bundle.history.error, bundle.seasons.error]
         .concat(includeLifetime && bundle.lifetime?.error ? [bundle.lifetime.error] : [])
         .filter(Boolean);
@@ -284,11 +433,13 @@
       player.ratingLoaded = includeRounds;
       const fallbackLifetime = Stats.toNumber(lifetime?.m1);
       if (Number.isFinite(fallbackLifetime)) player.lifetimeMatches = fallbackLifetime;
+      const parsedLifetime = Stats.parseLifetimeMetrics(bundle.lifetime?.data);
+      if (parsedLifetime) player.lifetime = parsedLifetime;
       const analysisEnabled = state.settings.showRoleAnalysis
         || state.settings.highlightStrong
         || state.settings.showHiddenPool;
       player.roleAnalysis = analysisEnabled
-        ? Roles.analyze({ summary, elo: player.elo, rating: player.rating })
+        ? Roles.analyze({ summary, lifetime: player.lifetime, elo: player.elo, rating: player.rating })
         : null;
       player.roleComparison = null;
       player.hiddenPool = null;
@@ -306,6 +457,7 @@
       renderNativeCards();
       if (state.lifetimePromise) await state.lifetimePromise;
       if (!isCurrentPlayer(player)) return;
+      refreshRoleAnalysis(player);
       const hiddenInput = {
         activatedAt: player.activatedAt,
         lifetimeMatches: player.lifetimeMatches,
@@ -328,7 +480,8 @@
       player.strong = state.settings.highlightStrong && Roles.isStrong({
         elo: player.elo,
         summary,
-        analysis: player.roleAnalysis
+        analysis: player.roleAnalysis,
+        comparison: player.roleComparison
       });
       player.stale = !!(bundle.history.stale || bundle.seasons.stale || bundle.rounds.stale
         || bundle.lifetime?.stale || state.lifetimeStale);
@@ -413,6 +566,8 @@
         swing: null,
         activatedAt: null,
         lifetimeMatches: null,
+        lifetime: null,
+        encounter: null,
         roleAnalysis: null,
         roleComparison: null,
         hiddenPool: null,
@@ -502,6 +657,14 @@
         title: `Возможные признаки: ${player.hiddenPool.signals.join(", ")}. Это не доказательство.`
       }));
     }
+    if (state.settings.showEncounters && player.encounter) {
+      const encounter = player.encounter;
+      badges.push(el("span", {
+        class: "flp-player-badge encounter",
+        text: `ВСТРЕЧА ${encounter.total}×`,
+        title: `В вашей истории: вместе ${encounter.withCount} (побед ${encounter.withWins}), против ${encounter.againstCount} (побед ${encounter.againstWins}).`
+      }));
+    }
     return el("span", { class: "flp-player-badges" }, badges);
   }
 
@@ -509,22 +672,39 @@
     const analysis = player.roleAnalysis;
     if (!state.settings.showRoleAnalysis || !analysis?.ready) return null;
     const comparison = player.roleComparison;
-    const width = `${Math.round((analysis.roleLevel || 0) * 10)}%`;
+    const primaryScore = analysis.roleScores?.[analysis.role] ?? analysis.roleLevel * 10;
+    const rows = Roles.ROLE_KEYS.map((role) => {
+      const score = analysis.roleScores?.[role];
+      if (score === null || score === undefined) return null;
+      const peer = comparison?.roleComparisons?.[role];
+      return el("div", {
+        class: `flp-role-row${role === analysis.role ? " is-primary" : ""}`,
+        title: peer
+          ? `${Roles.ROLE_META[role].label}: ${score}/100; ${peer.label}; медиана ${peer.median}/100; выборка ${peer.sample}.`
+          : `${Roles.ROLE_META[role].label}: ${score}/100. Elo-сравнение пока недоступно.`
+      }, [
+        el("span", { class: "flp-role-key", text: Roles.ROLE_META[role].short }),
+        el("span", { class: "flp-role-mini-track", role: "meter", "aria-label": Roles.ROLE_META[role].label, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(score) }, [
+          el("span", { class: "flp-role-mini-fill", style: `width:${score}%` })
+        ]),
+        el("span", { class: "flp-role-score", text: String(score) }),
+        el("span", { class: "flp-role-percentile", text: peer ? peer.label : "—" })
+      ]);
+    }).filter(Boolean);
+    const comparisonText = comparison?.sample >= 5
+      ? `FACEIT ±${comparison.range} • n=${comparison.sample}`
+      : state.benchmarkPromise ? "строим выборку FACEIT…" : "нет Elo-выборки";
     return el("div", {
       class: "flp-role-block",
       title: Roles.tooltip(analysis, comparison)
     }, [
       el("div", { class: "flp-role-top" }, [
         el("span", { class: "flp-role-name", text: analysis.roleLabel }),
-        el("span", { class: "flp-role-level", text: `Role ${analysis.roleLevel.toFixed(1)}/10` }),
-        el("span", {
-          class: "flp-role-compare",
-          text: comparison?.sample >= 2 ? `${comparison.label} • ±150` : "мало данных"
-        })
+        el("span", { class: "flp-role-level", text: `${Math.round(primaryScore)}/100` }),
+        el("span", { class: "flp-role-confidence", text: `${analysis.confidence}%` }),
+        el("span", { class: "flp-role-compare", text: comparisonText })
       ]),
-      el("div", { class: "flp-role-track", role: "meter", "aria-valuemin": "0", "aria-valuemax": "10", "aria-valuenow": String(analysis.roleLevel) }, [
-        el("span", { class: "flp-role-fill", style: `width:${width}` })
-      ])
+      el("div", { class: "flp-role-rows" }, rows)
     ]);
   }
 
@@ -556,8 +736,8 @@
     ]);
 
     const cells = [];
-    if (state.settings.showStats) {
-      if (summary) {
+    if (summary) {
+      if (state.settings.showStats) {
         cells.push(
           recordCell(summary),
           nativeCell("WR", summary.winRate, 0, "winRate", "Win rate по известным результатам"),
@@ -566,13 +746,28 @@
           nativeCell("ADR", summary.adr, 1, "adr", "Average Damage per Round, взвешен по раундам"),
           nativeCell("HS%", summary.hs, 1, "", "Headshots / kills")
         );
-      } else {
-        for (const label of ["W–L", "WR", "K/D", "K/R", "ADR", "HS%"]) {
-          cells.push(el("div", { className: "flp-native-cell" }, [
-            el("span", { className: "flp-native-value flp-muted", text: "—" }),
-            el("span", { className: "flp-native-label", text: label })
-          ]));
+      }
+      if (state.settings.showMapStats) {
+        if (state.mapId) {
+          const map = summary.mapStats?.[state.mapId];
+          cells.push(nativeCell(
+            Maps.mapName(state.mapId),
+            map?.winRate,
+            0,
+            "winRate",
+            map ? `На карте: ${map.matches} матчей, K/D ${Stats.format(map.kd, 2)}, ADR ${Stats.format(map.adr, 1)}.` : "На этой карте нет матчей в выборке."
+          ));
         }
+        if (summary.datedMatches > 0) {
+          cells.push(nativeCell("24ч KD", summary.kd24h, 2, "kd", `Матчей за 24 часа: ${summary.matches24h}. ADR: ${Stats.format(summary.adr24h, 1)}.`));
+        }
+      }
+    } else if (state.settings.showStats) {
+      for (const label of ["W–L", "WR", "K/D", "K/R", "ADR", "HS%"]) {
+        cells.push(el("div", { className: "flp-native-cell" }, [
+          el("span", { className: "flp-native-value flp-muted", text: "—" }),
+          el("span", { className: "flp-native-label", text: label })
+        ]));
       }
     }
     if (state.settings.showRating) {
@@ -656,21 +851,9 @@
 
   function renderNativeCards() {
     if (!state.matchId || !state.settings) return;
-    const showStats = state.settings.showStats || state.settings.showRating;
-    const players = allPlayers();
-    for (const player of players) {
-      if (!player.roleAnalysis?.ready) continue;
-      const peers = players
-        .filter((peer) => peer !== player)
-        .map((peer) => ({ elo: peer.elo, analysis: peer.roleAnalysis }));
-      player.roleComparison = Roles.compareToPeers(player.roleAnalysis, peers);
-      player.strong = state.settings.highlightStrong && Roles.isStrong({
-        elo: player.elo,
-        summary: player.summary,
-        analysis: player.roleAnalysis,
-        comparison: player.roleComparison
-      });
-    }
+    const showStats = state.settings.showStats || state.settings.showRating || state.settings.showRoleAnalysis
+      || state.settings.showMapStats || state.settings.showEncounters || state.settings.showHiddenPool;
+    applyBenchmarkComparisons();
     for (const { row, player } of rowsWithPlayers()) {
       row.classList.toggle("flp-strong-player", !!(state.settings.highlightStrong && player.strong));
       let host = row.querySelector("[data-flp-native-stats]");
@@ -712,6 +895,11 @@
     state.profilePeakOwner = null;
   }
 
+  function clearProfileRole() {
+    state.profileRoleOwner?.element.remove();
+    state.profileRoleOwner = null;
+  }
+
   function renderProfilePeak() {
     if (!state.profileNickname || !state.settings?.showPeak) {
       clearProfilePeak();
@@ -743,11 +931,77 @@
     state.profilePeakOwner = { nickname: state.profileNickname, anchor, element: marker };
   }
 
+  function renderProfileRole() {
+    const profile = state.profile;
+    if (!state.profileNickname || !state.settings?.showRoleAnalysis || !profile?.roleAnalysis?.ready) {
+      clearProfileRole();
+      return;
+    }
+    const peak = state.profilePeakOwner?.element.isConnected ? state.profilePeakOwner.element : null;
+    const anchor = peak || NativeDom.findProfileEloElement(document, profile.elo);
+    if (!anchor) return;
+    const analysis = profile.roleAnalysis;
+    const comparison = profile.roleComparison;
+    const signature = JSON.stringify([
+      state.profileNickname, analysis.role, analysis.roleScores, analysis.confidence,
+      comparison?.roleComparisons, profile.regionRank, profile.countryRank
+    ]);
+    const owner = state.profileRoleOwner;
+    if (owner?.element.isConnected && owner.anchor === anchor && owner.signature === signature) return;
+    clearProfileRole();
+    const rows = Roles.ROLE_KEYS.map((role) => {
+      const score = analysis.roleScores?.[role];
+      if (score === null || score === undefined) return null;
+      const peer = comparison?.roleComparisons?.[role];
+      return el("div", { class: `flp-profile-role-row${role === analysis.role ? " is-primary" : ""}` }, [
+        el("span", { class: "flp-profile-role-name", text: Roles.ROLE_META[role].label }),
+        el("span", { class: "flp-profile-role-track", role: "meter", "aria-label": Roles.ROLE_META[role].label, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(score) }, [
+          el("span", { class: "flp-profile-role-fill", style: `width:${score}%` })
+        ]),
+        el("span", { class: "flp-profile-role-score", text: `${score}/100` }),
+        el("span", { class: "flp-profile-role-peer", text: peer ? peer.label : "—" })
+      ]);
+    }).filter(Boolean);
+    const benchmarkText = comparison?.sample >= 5
+      ? `Сравнение FACEIT: ±${comparison.range} Elo • ${comparison.sample} игроков из последних 100 матчей`
+      : state.benchmarkPromise ? "Строим межлоббиную Elo-выборку…" : "Elo-выборка пока недоступна";
+    const rankParts = [];
+    if (state.settings.showRanks && profile.regionRank) rankParts.push(`регион #${Stats.format(profile.regionRank)}`);
+    if (state.settings.showRanks && profile.countryRank) rankParts.push(`страна #${Stats.format(profile.countryRank)}`);
+    const block = el("div", {
+      class: "flp-profile-roles",
+      title: Roles.tooltip(analysis, comparison),
+      role: "note"
+    }, [
+      el("div", { class: "flp-profile-role-head" }, [
+        el("strong", { text: profile.id === state.selfId ? "Моя роль по статистике" : "Роль по статистике" }),
+        el("span", { text: `${analysis.roleLabel} • ${analysis.confidence}%` })
+      ]),
+      el("div", { class: "flp-profile-role-rows" }, rows),
+      el("div", { class: "flp-profile-role-benchmark", text: benchmarkText }),
+      rankParts.length ? el("div", { class: "flp-profile-ranks", text: rankParts.join(" • ") }) : null
+    ]);
+    block.setAttribute("data-flp-profile-roles", state.profileNickname);
+    anchor.insertAdjacentElement("afterend", block);
+    state.profileRoleOwner = { nickname: state.profileNickname, anchor, element: block, signature };
+  }
+
+  async function loadProfileRanks(profile) {
+    const requests = [Api.getRanking(profile.id, profile.region).catch(() => null)];
+    if (profile.country) requests.push(Api.getRanking(profile.id, profile.region, { country: true }).catch(() => null));
+    const [region, country] = await Promise.all(requests);
+    if (state.profile !== profile) return;
+    profile.regionRank = region ? Api.parseRanking(region.data) : null;
+    profile.countryRank = country ? Api.parseRanking(country.data) : null;
+    renderProfileRole();
+  }
+
   async function loadProfile(nickname, force = false) {
     const token = ++state.profileToken;
     state.profile = null;
     state.profileError = null;
     clearProfilePeak();
+    clearProfileRole();
     try {
       const result = await Api.getPlayerByNickname(nickname, { force });
       if (token !== state.profileToken || state.profileNickname !== nickname) return;
@@ -761,14 +1015,28 @@
         loaded: false,
         peak: null,
         peakApproximate: false,
+        region: payload.games?.cs2?.region || null,
+        country: payload.country || null,
+        regionRank: null,
+        countryRank: null,
+        summary: null,
+        lifetime: null,
+        rating: null,
+        roleAnalysis: null,
+        roleComparison: null,
         error: null,
         partialErrors: [],
         stale: false
       };
       state.profile = profile;
       renderProfilePeak();
+      void ensureSelfId().then(() => {
+        if (profile.id === state.selfId) void ensureBenchmark();
+      });
 
-      const bundle = await Api.getPeakBundle(profile.id, { force });
+      const bundle = await Api.getProfileBundle(profile.id, { force });
+      if (token !== state.profileToken || state.profileNickname !== nickname) return;
+      await ensureStatMapping();
       if (token !== state.profileToken || state.profileNickname !== nickname) return;
       const seasonPeak = Stats.peakFromSeasons(bundle.seasons.data);
       const historyPeak = Stats.peakFromHistory(bundle.history.data);
@@ -777,11 +1045,25 @@
       profile.peakApproximate = combined.peak === null
         ? profile.peak !== null
         : combined.approximate;
-      profile.partialErrors = [...new Set([bundle.history.error, bundle.seasons.error].filter(Boolean))];
-      profile.stale = !!(bundle.history.stale || bundle.seasons.stale);
+      profile.summary = bundle.history.data ? Stats.summarizeRecent(bundle.history.data, 30) : null;
+      profile.lifetime = Stats.parseLifetimeMetrics(bundle.lifetime?.data);
+      profile.rating = Stats.parseMatchRounds(bundle.rounds.data).rating;
+      profile.roleAnalysis = Roles.analyze({
+        summary: profile.summary,
+        lifetime: profile.lifetime,
+        elo: profile.elo,
+        rating: profile.rating
+      });
+      profile.partialErrors = [...new Set([
+        bundle.history.error, bundle.seasons.error, bundle.rounds.error, bundle.lifetime?.error
+      ].filter(Boolean))];
+      profile.stale = !!(bundle.history.stale || bundle.seasons.stale || bundle.rounds.stale || bundle.lifetime?.stale);
       profile.loaded = true;
       profile.loading = false;
+      applyBenchmarkComparisons();
       renderProfilePeak();
+      renderProfileRole();
+      if (state.settings.showRanks && profile.region) void loadProfileRanks(profile);
     } catch (error) {
       if (token !== state.profileToken || state.profileNickname !== nickname) return;
       state.profileError = error?.message || String(error);
@@ -793,11 +1075,14 @@
         loaded: true,
         peak: null,
         peakApproximate: false,
+        roleAnalysis: null,
+        roleComparison: null,
         error: state.profileError,
         partialErrors: [],
         stale: false
       };
       renderProfilePeak();
+      renderProfileRole();
     }
   }
 
@@ -807,11 +1092,94 @@
       state.scanTimer = null;
       renderNativeCards();
       renderProfilePeak();
+      renderProfileRole();
     }, SCAN_DEBOUNCE_MS);
   }
 
+  function notify(message) {
+    try {
+      chrome.runtime.sendMessage({ type: "notify", title: "FACEIT Lobby+", message }).catch(() => {});
+    } catch {
+      // Notifications are optional; automation must continue without them.
+    }
+  }
+
+  function cancelAutoAccept(markCancelled = false) {
+    const pending = state.acceptPending;
+    if (!pending) return;
+    clearTimeout(pending.timeout);
+    clearInterval(pending.interval);
+    pending.notice?.remove();
+    state.acceptPending = null;
+    if (markCancelled) state.acceptCancelled.add(pending.button);
+  }
+
+  function clickAccept(pending) {
+    if (state.acceptPending !== pending || !NativeDom.isVisible(pending.button) || !state.settings?.autoAccept) return;
+    pending.button.click();
+    state.acceptPending = null;
+    pending.notice?.remove();
+    if (state.settings.notifyAutoAccept) notify("Матч принят автоматически.");
+  }
+
+  function scheduleAccept(button) {
+    if (!button || state.accepting.has(button) || state.acceptCancelled.has(button) || state.acceptPending) return;
+    state.accepting.add(button);
+    const pending = { button, timeout: null, interval: null, notice: null, deadline: 0 };
+    const delay = Math.max(0, Number(state.settings.autoAcceptDelayMs) || 0);
+    if (!state.settings.autoAcceptCancelable || delay < 300) {
+      pending.timeout = setTimeout(() => clickAccept(pending), delay);
+      state.acceptPending = pending;
+      return;
+    }
+    const notice = el("div", { class: "flp-accept-notice", role: "status" }, [
+      el("span", { class: "flp-accept-text", text: "Авто-принятие матча" }),
+      el("span", { class: "flp-accept-countdown", text: `${Math.ceil(delay / 1000)}с` }),
+      el("button", {
+        type: "button",
+        class: "flp-accept-cancel",
+        text: "Отмена",
+        onClick: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          cancelAutoAccept(true);
+        }
+      })
+    ]);
+    (button.closest('[role="dialog"], .FuseModalPortal') || document.body).appendChild(notice);
+    pending.notice = notice;
+    pending.deadline = Date.now() + delay;
+    state.acceptPending = pending;
+    pending.interval = setInterval(() => {
+      const countdown = notice.querySelector(".flp-accept-countdown");
+      if (countdown) countdown.textContent = `${Math.max(0, Math.ceil((pending.deadline - Date.now()) / 1000))}с`;
+    }, 200);
+    pending.timeout = setTimeout(() => clickAccept(pending), delay);
+  }
+
+  function autoAcceptPartyTick() {
+    if (!state.settings?.autoAcceptParty) return;
+    const popups = [...document.querySelectorAll('[role="dialog"], [class*="Snackbar"], [class*="Toast"]')]
+      .filter(NativeDom.isVisible);
+    for (const popup of popups) {
+      const text = (popup.textContent || "").replace(/\s+/g, " ").trim();
+      if (/MatchCheckInModal|match\s*(found|ready)|принять\s*матч|матч\s*готов/i.test(text)) continue;
+      if (!/party\s*(invite|invitation)|invited\s*you\s*to\s*(a\s*)?party|приглашени[ея]\s*(в\s*)?(группу|пати)|пригласил[а]?\s*(в\s*)?(группу|пати)/i.test(text)) continue;
+      const accept = [...popup.querySelectorAll("button")].filter(NativeDom.isVisible).find((button) => {
+        const label = (button.textContent || button.getAttribute("aria-label") || "").trim();
+        return /^(accept|принять|join|присоединиться)$/i.test(label) && !button.disabled;
+      });
+      if (!accept || state.accepting.has(accept)) continue;
+      state.accepting.add(accept);
+      setTimeout(() => {
+        if (state.settings.autoAcceptParty && NativeDom.isVisible(accept) && !accept.disabled) accept.click();
+      }, 400);
+    }
+  }
+
   function autoAcceptTick() {
-    if (!state.settings?.autoAccept) return;
+    autoAcceptPartyTick();
+    if (!state.settings?.autoAccept) cancelAutoAccept();
     const modals = [...document.querySelectorAll('.FuseModalPortal, [role="dialog"], [class*="MatchCheckInModal"]')]
       .filter(NativeDom.isVisible);
     for (const modal of modals) {
@@ -820,26 +1188,16 @@
       const isCheckIn = /MatchCheckInModal/i.test(classText)
         || /match\s*(found|ready)|ready\s*check|accept\s*(the\s*)?match|принять\s*матч|подтвердить\s*участие|матч\s*готов/i.test(text);
       if (!isCheckIn) continue;
-
-      const buttons = [...modal.querySelectorAll("button")].filter(NativeDom.isVisible);
-      const accept = buttons.find((button) => {
+      if (state.settings.notifyMatchReady && state.matchId && !state.notifiedReady.has(state.matchId)) {
+        state.notifiedReady.add(state.matchId);
+        notify("Матч найден — открой FACEIT и подтверди готовность.");
+      }
+      const accept = [...modal.querySelectorAll("button")].filter(NativeDom.isVisible).find((button) => {
         const label = (button.textContent || button.getAttribute("aria-label") || button.title || "").replace(/\s+/g, " ").trim().toLowerCase();
         if (!label || /decline|cancel|отказ|отклон|позже/.test(label)) return false;
         return /^(accept|ready|ready up|accept match|принять|принять матч|готов|готов к матчу|готовность|подтвердить|подтвердить участие|в бой)$/.test(label);
       });
-      if (!accept || state.accepting.has(accept)) continue;
-      state.accepting.add(accept);
-      setTimeout(() => {
-        if (!NativeDom.isVisible(accept) || !state.settings?.autoAccept) return;
-        accept.click();
-        if (state.settings.notifyAutoAccept) {
-          chrome.runtime.sendMessage({
-            type: "notify",
-            title: "FACEIT Lobby+",
-            message: "Матч принят автоматически."
-          }).catch(() => {});
-        }
-      }, state.settings.autoAcceptDelayMs);
+      if (state.settings.autoAccept) scheduleAccept(accept);
     }
   }
 
@@ -1061,6 +1419,20 @@
     }
   }
 
+  async function autoCopyConnectTick() {
+    if (!state.settings?.autoCopyConnect || !state.matchId) return;
+    const command = Connect.extractConnectCommand(document);
+    if (!command || state.copiedConnect.has(command)) return;
+    const lastAttempt = state.connectAttempts.get(command) || 0;
+    if (Date.now() - lastAttempt < 5000) return;
+    state.connectAttempts.set(command, Date.now());
+    const copied = await Connect.copyConnectCommand(command);
+    if (copied && !state.copiedConnect.has(command)) {
+      state.copiedConnect.add(command);
+      notify("Connect-команда сервера скопирована.");
+    }
+  }
+
   function tick() {
     autoAcceptTick();
     autoBanTick();
@@ -1079,6 +1451,7 @@
       state.profile = null;
       state.profileError = null;
       clearProfilePeak();
+      clearProfileRole();
       if (profileNickname) loadProfile(profileNickname);
     }
 
@@ -1087,8 +1460,12 @@
       if (!state.loading && !state.payload && !state.matchError && Date.now() - state.lastMetaRefreshAt > 10000) refreshMatchMetadata();
       autoCallTick();
       if (!state.rowBindings.size) scheduleScan();
+      void autoCopyConnectTick();
     }
-    if (profileNickname) renderProfilePeak();
+    if (profileNickname) {
+      renderProfilePeak();
+      renderProfileRole();
+    }
   }
 
   async function pruneSentMarkers() {
@@ -1120,20 +1497,50 @@
   function applySettings(settings) {
     const previous = state.settings;
     state.settings = settings;
+    for (const player of allPlayers()) {
+      player.encounter = null;
+      if (!settings.showRoleAnalysis && !settings.highlightStrong && !settings.showHiddenPool) {
+        player.roleAnalysis = null;
+        player.hiddenPool = null;
+        player.strong = false;
+      }
+    }
     if (!settings.autoBan) cancelVeto();
     else void ensureSelfId();
+    if (!settings.autoAccept || !settings.autoAcceptCancelable) cancelAutoAccept();
     renderNativeCards();
     renderProfilePeak();
+    renderProfileRole();
+    if (settings.showGlobalBenchmark && (settings.showRoleAnalysis || settings.highlightStrong)) void ensureBenchmark();
+    if (settings.showEncounters) void ensureSelfHistory();
     if (settings.showRating && previous && !previous.showRating) {
       for (const player of allPlayers()) {
         if (player.loaded && !player.ratingLoaded) loadPlayer(player);
       }
     }
     if (previous) {
+      if (!needsLifetimeStats() || state.lifetimeStale) {
+        for (const player of allPlayers()) {
+          if (!player.loaded) continue;
+          player.roleAnalysis = (settings.showRoleAnalysis || settings.highlightStrong || settings.showHiddenPool)
+            ? Roles.analyze({ summary: player.summary, lifetime: player.lifetime, elo: player.elo, rating: player.rating })
+            : null;
+          player.hiddenPool = settings.showHiddenPool
+            ? Roles.detectHiddenPool({
+                activatedAt: player.activatedAt,
+                lifetimeMatches: player.lifetimeMatches,
+                elo: player.elo,
+                summary: player.summary,
+                rating: player.rating,
+                analysis: player.roleAnalysis
+              })
+            : null;
+        }
+      }
       const needsAnalysis = settings.showRoleAnalysis || settings.highlightStrong || settings.showHiddenPool;
       const hadAnalysis = previous.showRoleAnalysis || previous.highlightStrong || previous.showHiddenPool;
       if ((needsAnalysis && !hadAnalysis) || (settings.showHiddenPool && !previous.showHiddenPool)) {
-        if (settings.showHiddenPool && state.teams.length) state.lifetimePromise = hydrateLifetimeStats();
+        if (needsLifetimeStats() && state.teams.length) state.lifetimePromise = hydrateLifetimeStats();
         for (const player of allPlayers()) {
           if (player.loaded) loadPlayer(player);
         }
@@ -1150,11 +1557,11 @@
     const observer = new MutationObserver((mutations) => {
       const relevant = mutations.some((mutation) => {
         const target = mutation.target;
-        if (target?.closest?.("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak]")) return false;
+        if (target?.closest?.("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak], [data-flp-profile-roles], [data-flp-accept-notice], [data-flp-connect]")) return false;
         return [...mutation.addedNodes].some((node) => {
           if (!(node instanceof Element)) return false;
-          if (node.matches("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak]")) return false;
-          return !node.querySelector("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak]");
+          if (node.matches("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak], [data-flp-profile-roles], [data-flp-accept-notice], [data-flp-connect]")) return false;
+          return !node.querySelector("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak], [data-flp-profile-roles], [data-flp-accept-notice], [data-flp-connect]");
         });
       });
       if (relevant) scheduleScan();

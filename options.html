@@ -38,6 +38,8 @@
           <label class="row"><span><strong>Последние 30 матчей</strong><small>W–L, Win Rate, K/D, K/R, ADR, HS% и форма.</small></span><input type="checkbox" data-setting="showStats"></label>
           <label class="row"><span><strong>Максимальный Elo</strong><small>В лобби и в родном профиле FACEIT. Знак ≥ означает нижнюю оценку.</small></span><input type="checkbox" data-setting="showPeak"></label>
           <label class="row"><span><strong>FACEIT Rating</strong><small>Средний рейтинг за доступные последние матчи.</small></span><input type="checkbox" data-setting="showRating"></label>
+          <label class="row"><span><strong>Статистика выпавшей карты</strong><small>Win Rate на текущей карте и K/D за последние 24 часа.</small></span><input type="checkbox" data-setting="showMapStats"></label>
+          <label class="row"><span><strong>Встречи в истории</strong><small>Сколько раз вы играли вместе и против игрока в последних 100 матчах.</small></span><input type="checkbox" data-setting="showEncounters"></label>
         </div>
         <div class="info-strip"><b>Без отдельной плашки.</b> Весь блок является продолжением родной карточки игрока.</div>
       </section>
@@ -47,6 +49,9 @@
         <div class="card">
           <label class="row"><span><strong>Авто-принятие матча</strong><small>Accept / Ready в окне подтверждения.</small></span><input type="checkbox" data-setting="autoAccept"></label>
           <label class="row inline"><span>Задержка перед принятием</span><span class="unit"><input type="number" min="0" max="10000" step="100" data-setting="autoAcceptDelayMs"> мс</span></label>
+          <label class="row"><span><strong>Отмена авто-принятия</strong><small>Показывает обратный отсчёт и кнопку «Отмена» перед нажатием.</small></span><input type="checkbox" data-setting="autoAcceptCancelable"></label>
+          <label class="row"><span><strong>Авто-принятие приглашений в группу</strong><small>Только для явных приглашений в party/группу, не для матча.</small></span><input type="checkbox" data-setting="autoAcceptParty"></label>
+          <label class="row"><span><strong>Авто-копирование connect</strong><small>Копирует команду сервера, когда FACEIT показывает её в комнате.</small></span><input type="checkbox" data-setting="autoCopyConnect"></label>
           <label class="row"><span><strong>Авто-колл позиций</strong><small>Одно сообщение для выпавшей карты в командный чат.</small></span><input type="checkbox" data-setting="autoCall"></label>
           <label class="row inline"><span>Задержка после выбора карты</span><span class="unit"><input type="number" min="0" max="15000" step="100" data-setting="autoCallDelayMs"> мс</span></label>
         </div>
@@ -58,18 +63,21 @@
         </div>
         <div class="card">
           <label class="row"><span><strong>Уведомление об авто-принятии</strong><small>Системное уведомление браузера.</small></span><input type="checkbox" data-setting="notifyAutoAccept"></label>
+          <label class="row"><span><strong>Уведомление о найденном матче</strong><small>Полезно, если вкладка FACEIT была в фоне.</small></span><input type="checkbox" data-setting="notifyMatchReady"></label>
         </div>
       </section>
 
       <section class="option-panel" data-option-panel="analysis">
-        <div class="panel-intro"><span>03</span><div><h2>Анализ игроков</h2><p>Прозрачные эвристики по последним матчам. Это подсказки, а не официальные данные FACEIT.</p></div></div>
+        <div class="panel-intro"><span>03</span><div><h2>Анализ игроков</h2><p>Прозрачные эвристики по вашей статистике FACEIT. Это подсказки, а не официальные данные FACEIT.</p></div></div>
         <div class="card">
-          <label class="row"><span><strong>Роль по статистике</strong><small>Энтри / AWP / поддержка / люрек и шкала Role 0–10.</small></span><input type="checkbox" data-setting="showRoleAnalysis"></label>
+          <label class="row"><span><strong>Роль по статистике</strong><small>Энтри / снайпер / поддержка / клатчер, шкала 0–100 и уверенность.</small></span><input type="checkbox" data-setting="showRoleAnalysis"></label>
+          <label class="row"><span><strong>Глобальная Elo-выборка</strong><small>Уникальные игроки из ваших последних 100 матчей во всех регионах; сравнение ±150 Elo, при нехватке данных — до ±400.</small></span><input type="checkbox" data-setting="showGlobalBenchmark"></label>
           <label class="row"><span><strong>Подсветка сильных игроков</strong><small>Magenta-подсветка за высокий Elo или результат выше ожидаемого.</small></span><input type="checkbox" data-setting="highlightStrong"></label>
+          <label class="row"><span><strong>Ранг региона и страны</strong><small>Позиции в родном профиле FACEIT, когда API их возвращает.</small></span><input type="checkbox" data-setting="showRanks"></label>
           <label class="row"><span><strong>Hidden-pool признаки</strong><small>Метка только при молодом аккаунте, малом количестве матчей и сильной статистике.</small></span><input type="checkbox" data-setting="showHiddenPool"></label>
         </div>
         <div class="analysis-explain">
-          <div><span>ROLE</span><p>Сравнение с игроками той же estimated-роли в пределах ±150 Elo <b>только внутри текущего лобби</b>.</p></div>
+          <div><span>ROLE</span><p>Сравнение <b>не ограничено текущим лобби</b>: используется межлоббичная выборка из последних 100 матчей. Это не вся популяция FACEIT и не случайный опрос; размер выборки всегда показан.</p></div>
           <div><span>HIDDEN POOL?</span><p>Возможный alt/smurf по совокупности признаков. Метка не является доказательством и не используется для автоматических решений.</p></div>
         </div>
       </section>
@@ -85,11 +93,11 @@
           <img src="icons/icon128.png" alt="" width="64" height="64">
           <div><h3>Родной интерфейс. Больше контроля.</h3><p>Используется текущая сессия FACEIT в вашей вкладке. API-ключ не нужен, данные не отправляются третьим лицам.</p></div>
         </div>
-        <div class="card"><h3>Приватность</h3><p class="muted">Настройки хранятся в chrome.storage.sync, кэш и метки отправленных коллов — в chrome.storage.local. Расширение не читает пароли и не запрашивает cookies API.</p></div>
+        <div class="card"><h3>Приватность</h3><p class="muted">Настройки хранятся в chrome.storage.sync, кэш FACEIT, история встреч и метки отправленных коллов — в chrome.storage.local. Elo-выборка строится на ваших последних 100 матчах и не отправляется третьим лицам. Запрашиваются только доступ к FACEIT, уведомления и запись connect-команды в буфер обмена. Расширение не читает пароли и не запрашивает cookies API.</p></div>
         <div class="card"><h3>Ограничения</h3><p class="muted">FACEIT может менять внутренний API и вёрстку. Роль, сила и hidden-pool признаки являются эвристическими оценками по доступной статистике.</p></div>
       </section>
 
-      <footer class="main-foot"><span id="status" role="status"></span><span>FACEIT Lobby+ • v1.2.0</span></footer>
+      <footer class="main-foot"><span id="status" role="status"></span><span>FACEIT Lobby+ • v1.3.0</span></footer>
     </main>
   </div>
   <script src="lib/settings.js"></script>

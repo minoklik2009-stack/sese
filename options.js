@@ -98,7 +98,7 @@
   function fill(settings) {
     for (const input of document.querySelectorAll("[data-setting]")) {
       const key = input.dataset.setting;
-      if (input.type === "checkbox") input.checked = settings[key] !== false;
+      if (input.type === "checkbox") input.checked = settings[key] === true;
       else input.value = settings[key];
     }
     for (const checkbox of document.querySelectorAll("[data-ban-map]")) {

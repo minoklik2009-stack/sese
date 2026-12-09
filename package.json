@@ -1,8 +1,8 @@
 {
   "name": "faceit-lobby-plus",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
-  "description": "Native FACEIT CS2 stats, role analysis, hidden-pool hints, captain auto-ban and automation.",
+  "description": "Native FACEIT CS2 stats, cross-lobby Elo role benchmarks, map stats, encounters, ranks and safe automation.",
   "scripts": {
     "test": "node --test",
     "pack": "bash scripts/build-zip.sh"
