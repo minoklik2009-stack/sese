@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "FACEIT Lobby+",
-  "version": "1.0.0",
-  "description": "Последние 30 матчей, пиковый Elo, авто-принятие матча и авто-коллы позиций по карте в лобби FACEIT CS2.",
+  "version": "1.1.0",
+  "description": "Статистика 30 матчей внутри карточек FACEIT CS2, пиковый Elo в лобби и профиле, авто-принятие и авто-коллы позиций.",
   "permissions": [
     "storage",
     "notifications"
@@ -42,6 +42,7 @@
         "lib/stats.js",
         "lib/maps.js",
         "lib/faceit-api.js",
+        "lib/native-dom.js",
         "content.js"
       ],
       "css": [

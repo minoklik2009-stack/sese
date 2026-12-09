@@ -69,6 +69,7 @@ test("parses season peaks and combines them with history", () => {
   assert.equal(Stats.peakFromHistory([row({ elo: 2250 })]), 2250);
   assert.deepEqual(Stats.combinePeak(2200, 2250, true), { peak: 2250, approximate: false });
   assert.deepEqual(Stats.combinePeak(null, 2250, false), { peak: 2250, approximate: true });
+  assert.deepEqual(Stats.combinePeak(null, 2250, true), { peak: 2250, approximate: true });
 });
 
 test("parses optional FACEIT rating and round swing", () => {

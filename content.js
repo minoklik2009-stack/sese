@@ -5,21 +5,26 @@
   const Stats = globalThis.FaceitLobbyStats;
   const Maps = globalThis.FaceitLobbyMaps;
   const Api = globalThis.FaceitLobbyApi;
+  const NativeDom = globalThis.FaceitLobbyNativeDom;
 
-  const ROOT_ID = "faceit-lobby-plus-root";
-  const MATCH_ID_RE = /\/cs2\/room\/(1-[0-9a-f-]+)/i;
   const SENT_PREFIX = "flp:sent:";
   const MAX_SENT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+  const SCAN_DEBOUNCE_MS = 200;
 
   const state = {
     settings: null,
     matchId: null,
+    profileNickname: null,
     payload: null,
     teams: [],
     players: new Map(),
+    domPlayers: new Map(),
+    rowBindings: new Map(),
     loadToken: 0,
+    profileToken: 0,
     loading: false,
     metaLoading: false,
+    matchError: null,
     lastMetaRefreshAt: 0,
     mapId: null,
     mapSince: 0,
@@ -27,13 +32,10 @@
     accepting: new WeakSet(),
     autoCallRunning: false,
     retryTimer: null,
-    root: null,
-    panel: null,
-    content: null,
-    notice: null,
-    updated: null,
-    matchTitle: null,
-    collapseButton: null
+    scanTimer: null,
+    profile: null,
+    profileError: null,
+    profilePeakOwner: null
   };
 
   function el(tag, attributes = {}, children = []) {
@@ -42,7 +44,6 @@
       if (value === null || value === undefined) continue;
       if (key === "className") node.className = value;
       else if (key === "text") node.textContent = value;
-      else if (key === "html") node.innerHTML = value;
       else if (key === "style") node.setAttribute("style", value);
       else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2), value);
       else if (key === "dataset") {
@@ -54,92 +55,6 @@
       node.appendChild(child instanceof Node ? child : document.createTextNode(String(child)));
     }
     return node;
-  }
-
-  function isVisible(node) {
-    return !!node && node.isConnected && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
-  }
-
-  function currentMatchId() {
-    const match = location.pathname.match(MATCH_ID_RE);
-    return match ? match[1] : null;
-  }
-
-  function createPanel() {
-    if (state.root) return;
-    const iconUrl = chrome.runtime.getURL("icons/icon32.png");
-    state.root = el("div", { id: ROOT_ID, className: "flp-root flp-hidden" });
-    state.panel = el("div", { className: "flp-panel" });
-    state.collapseButton = el("button", {
-      type: "button",
-      className: "flp-icon-btn",
-      title: "Свернуть / развернуть",
-      text: "−",
-      onClick: () => {
-        state.settings.panelCollapsed = !state.settings.panelCollapsed;
-        Settings.saveSettings(state.settings);
-        applySettings();
-      }
-    });
-
-    const header = el("div", { className: "flp-header" }, [
-      el("div", { className: "flp-brand" }, [
-        el("img", { src: iconUrl, alt: "", className: "flp-logo" }),
-        el("div", {}, [
-          el("div", { className: "flp-title", text: "FACEIT Lobby+" }),
-          el("div", { className: "flp-subtitle", text: "форма за 30 матчей • пиковый Elo" })
-        ])
-      ]),
-      el("div", { className: "flp-actions" }, [
-        el("button", {
-          type: "button",
-          className: "flp-icon-btn",
-          title: "Обновить данные",
-          text: "↻",
-          onClick: () => loadMatch(true)
-        }),
-        state.collapseButton,
-        el("button", {
-          type: "button",
-          className: "flp-icon-btn",
-          title: "Настройки",
-          text: "⚙",
-          onClick: () => chrome.runtime.openOptionsPage()
-        })
-      ])
-    ]);
-
-    state.matchTitle = el("span", { className: "flp-match-title", text: "Матч-лобби" });
-    state.updated = el("span", { className: "flp-updated", text: "" });
-    state.notice = el("div", { className: "flp-notice", hidden: true });
-    state.content = el("div", { className: "flp-content" });
-
-    state.panel.append(
-      header,
-      el("div", { className: "flp-subbar" }, [state.matchTitle, state.updated]),
-      state.notice,
-      state.content,
-      el("div", { className: "flp-footer" }, [
-        el("span", { text: "Данные FACEIT • только ваша вкладка" }),
-        el("button", {
-          type: "button",
-          className: "flp-link-btn",
-          text: "Настройки",
-          onClick: () => chrome.runtime.openOptionsPage()
-        })
-      ])
-    );
-    state.root.appendChild(state.panel);
-    (document.body || document.documentElement).appendChild(state.root);
-  }
-
-  function applySettings() {
-    if (!state.root || !state.settings) return;
-    const hidden = !state.matchId || (!state.settings.showStats && !state.settings.showPeak);
-    state.root.classList.toggle("flp-hidden", hidden);
-    state.panel.classList.toggle("flp-collapsed", !!state.settings.panelCollapsed);
-    if (state.collapseButton) state.collapseButton.textContent = state.settings.panelCollapsed ? "+" : "−";
-    if (state.matchId && state.teams.length) renderPanel();
   }
 
   function normalizeTeams(payload) {
@@ -163,6 +78,8 @@
               level: Stats.toNumber(player.skillLevel ?? player.skill_level),
               loading: false,
               loaded: false,
+              ratingLoaded: false,
+              ratingRequested: false,
               error: null,
               summary: null,
               peak: null,
@@ -180,37 +97,57 @@
     return state.teams.flatMap((team) => team.players);
   }
 
-  function findPlayer(playerId) {
-    return allPlayers().find((player) => player.id === playerId) || null;
+  function isCurrentPlayer(player) {
+    return allPlayers().includes(player)
+      || (!state.teams.length && [...state.domPlayers.values()].includes(player));
+  }
+
+  function playerKey(player) {
+    return player?.id || `nick:${NativeDom.normalizeNickname(player?.nickname)}`;
+  }
+
+  function playerTitle(player) {
+    const parts = [];
+    if (player.summary) parts.push(`Последние ${player.summary.matches} матчей 5v5 FACEIT.`);
+    if (player.peak !== null) {
+      parts.push(player.peakApproximate
+        ? "Максимальный Elo — нижняя оценка по доступной истории: полная статистика сезонов недоступна."
+        : "Максимальный Elo по elo_highest сезонов FACEIT и последним 100 матчам.");
+    }
+    if (player.stale) parts.push("Часть данных взята из локального кэша.");
+    if (player.error) parts.push(player.error);
+    parts.push(...player.partialErrors);
+    return parts.join(" ");
   }
 
   async function loadMatch(force = false, silent = false) {
     const matchId = state.matchId;
-    if (!matchId) return;
-    if (state.loading && !force) return;
+    if (!matchId || (state.loading && !force)) return;
     const token = ++state.loadToken;
     state.loading = true;
-    if (!silent) {
-      showNotice("");
-      renderLoading("Загружаем состав матча…");
-    }
+    state.matchError = null;
     try {
       const result = await Api.getMatch(matchId, { force });
       if (token !== state.loadToken || state.matchId !== matchId) return;
       state.payload = result.data;
       state.teams = normalizeTeams(result.data);
       state.players = new Map(allPlayers().map((player) => [player.id, player]));
+      state.domPlayers.clear();
       state.mapId = Maps.extractPickedMap(result.data) || Maps.detectMapFromDom(document);
       state.mapSince = state.mapId ? Date.now() : 0;
-      updateMatchHeader();
-      renderPanel();
-      if (result.stale) showNotice("Показаны сохранённые данные: FACEIT сейчас не ответил. Нажмите ↻ для повтора.", "warning");
-
+      if (!state.teams.length) {
+        state.matchError = "FACEIT не вернул состав матча.";
+        clearTimeout(state.retryTimer);
+        state.retryTimer = setTimeout(() => loadMatch(false, true), 30000);
+      }
+      renderNativeCards();
       await Promise.allSettled(allPlayers().map((player) => loadPlayer(player, force)));
     } catch (error) {
       if (token !== state.loadToken || state.matchId !== matchId) return;
-      if (!silent) renderError(error?.message || String(error));
-      else showNotice(error?.message || String(error), "error");
+      state.matchError = error?.message || String(error);
+      // The native cards can still be hydrated by nickname when the match
+      // endpoint is unavailable. No separate panel or overlay is created.
+      renderNativeCards();
       if (Number.isFinite(error?.retryAt)) {
         clearTimeout(state.retryTimer);
         state.retryTimer = setTimeout(() => loadMatch(false, true), Math.min(60000, Math.max(2000, error.retryAt - Date.now())));
@@ -220,240 +157,61 @@
     }
   }
 
-  async function loadPlayer(player, force) {
-    if (!player || player.loading) return;
+  async function loadPlayer(player, force = false) {
+    if (!player || player.loading || !isCurrentPlayer(player)) return;
     player.loading = true;
     player.error = null;
-    renderPanel();
+    renderNativeCards();
     try {
-      const bundle = await Api.getPlayerBundle(player.id, { force });
-      if (findPlayer(player.id) !== player) return;
+      if (!player.id) {
+        const result = await Api.getPlayerByNickname(player.nickname, { force });
+        if (!isCurrentPlayer(player)) return;
+        const profile = result.data?.payload || result.data;
+        if (!profile?.id) throw new Error("FACEIT не вернул ID игрока.");
+        player.id = profile.id;
+        player.nickname = profile.nickname || player.nickname;
+        player.elo = Stats.toNumber(profile.games?.cs2?.faceit_elo ?? profile.games?.cs2?.faceitElo) ?? player.elo;
+        state.players.set(player.id, player);
+      }
+      const includeRounds = state.settings.showRating;
+      player.ratingRequested = includeRounds;
+      const bundle = await Api.getPlayerBundle(player.id, {
+        force,
+        includeRounds
+      });
+      if (!isCurrentPlayer(player)) return;
       const history = bundle.history.data;
       const seasons = bundle.seasons.data;
-      const rounds = bundle.rounds.data;
       const summary = history ? Stats.summarizeRecent(history, 30) : null;
       const seasonPeak = Stats.peakFromSeasons(seasons);
       const historyPeak = Stats.peakFromHistory(history);
       const combined = Stats.combinePeak(seasonPeak, historyPeak, !!seasons);
-      const roundStats = Stats.parseMatchRounds(rounds);
-      // Rating is optional: a match-rounds outage should not mark the whole row as incomplete.
+      const roundStats = Stats.parseMatchRounds(bundle.rounds.data);
       const errors = [bundle.history.error, bundle.seasons.error].filter(Boolean);
 
       player.summary = summary;
       player.peak = Math.max(combined.peak || 0, player.elo || 0) || null;
-      player.peakApproximate = combined.approximate;
+      player.peakApproximate = combined.peak === null
+        ? player.peak !== null
+        : combined.approximate;
       player.rating = roundStats.rating;
       player.swing = roundStats.swing;
+      player.ratingLoaded = includeRounds;
       player.partialErrors = [...new Set(errors)];
       player.stale = !!(bundle.history.stale || bundle.seasons.stale || bundle.rounds.stale);
       player.loaded = true;
       if (!history && !seasons) player.error = player.partialErrors[0] || "Нет данных";
     } catch (error) {
-      if (findPlayer(player.id) !== player) return;
+      if (!isCurrentPlayer(player)) return;
       player.error = error?.message || String(error);
       player.loaded = true;
     } finally {
+      if (!isCurrentPlayer(player)) return;
+      const needsRating = state.settings.showRating && !player.ratingRequested && !!player.id;
       player.loading = false;
-      renderPanel();
+      renderNativeCards();
+      if (needsRating && player.loaded) void loadPlayer(player);
     }
-  }
-
-  function updateMatchHeader() {
-    if (!state.matchTitle) return;
-    const payload = state.payload?.payload || state.payload || {};
-    const competition = payload.competitionName || payload.competition?.name || "CS2 Matchmaking";
-    const region = payload.region ? ` • ${payload.region}` : "";
-    state.matchTitle.textContent = `${competition}${region}`;
-  }
-
-  function renderLoading(message) {
-    if (!state.content) return;
-    state.content.replaceChildren(el("div", { className: "flp-empty" }, [
-      el("div", { className: "flp-spinner" }),
-      el("div", { text: message })
-    ]));
-  }
-
-  function renderError(message) {
-    if (!state.content) return;
-    state.content.replaceChildren(el("div", { className: "flp-empty flp-error" }, [
-      el("div", { className: "flp-empty-title", text: "Не удалось загрузить лобби" }),
-      el("div", { text: message }),
-      el("button", { type: "button", className: "flp-secondary-btn", text: "Повторить", onClick: () => loadMatch(true) })
-    ]));
-  }
-
-  function showNotice(message, kind = "info") {
-    if (!state.notice) return;
-    state.notice.textContent = message || "";
-    state.notice.className = `flp-notice flp-notice-${kind}`;
-    state.notice.hidden = !message;
-  }
-
-  function statCell(value, digits, gradeKey, title) {
-    const text = Stats.format(value, digits);
-    return el("td", {
-      className: `flp-stat ${Stats.grade(gradeKey, value)}`,
-      text,
-      title: title || ""
-    });
-  }
-
-  function loadingCell() {
-    return el("td", { className: "flp-stat flp-muted", text: "…" });
-  }
-
-  function renderPlayerRow(player) {
-    const avatar = el("img", {
-      className: "flp-avatar",
-      alt: "",
-      src: player.avatar || chrome.runtime.getURL("icons/icon32.png"),
-      loading: "lazy",
-      referrerpolicy: "no-referrer"
-    });
-    avatar.addEventListener("error", () => {
-      avatar.src = chrome.runtime.getURL("icons/icon32.png");
-    }, { once: true });
-
-    const profileHref = `https://www.faceit.com/en/players/${encodeURIComponent(player.nickname)}`;
-    const playerCell = el("td", { className: "flp-player-cell" }, [
-      el("div", { className: "flp-player" }, [
-        avatar,
-        el("div", { className: "flp-player-meta" }, [
-          el("a", {
-            className: "flp-nick",
-            href: profileHref,
-            target: "_blank",
-            rel: "noopener noreferrer",
-            text: player.nickname,
-            title: `Открыть профиль ${player.nickname}`
-          }),
-          player.summary?.form
-            ? el("span", { className: "flp-form", text: player.summary.form, title: "Последние результаты: слева самые новые" })
-            : el("span", { className: "flp-form flp-muted", text: player.loading ? "загрузка…" : "нет формы" })
-        ])
-      ])
-    ]);
-
-    const eloChildren = [el("div", { className: "flp-elo", text: Stats.format(player.elo) })];
-    if (state.settings.showPeak) {
-      const peakText = player.peak === null ? "Пик: —" : `${player.peakApproximate ? "≥" : ""}Пик: ${Stats.format(player.peak)}`;
-      eloChildren.push(el("div", {
-        className: `flp-peak ${player.peak !== null && player.elo !== null && player.peak > player.elo + 50 ? "flp-peak-high" : ""}`,
-        text: peakText,
-        title: player.peakApproximate
-          ? "Пик вычислен по доступной истории. FACEIT не отдал полную статистику по сезонам, поэтому это нижняя оценка."
-          : "Максимальный Elo: elo_highest по сезонам FACEIT и Elo из последних 100 матчей."
-      }));
-    }
-    const eloCell = el("td", { className: "flp-elo-cell" }, eloChildren);
-    const cells = [playerCell, eloCell];
-
-    if (state.settings.showStats) {
-      if (player.loading && !player.summary) {
-        cells.push(loadingCell(), loadingCell(), loadingCell(), loadingCell(), loadingCell(), loadingCell());
-      } else if (player.summary) {
-        const summary = player.summary;
-        const record = el("td", { className: "flp-stat flp-record", title: `${summary.wins} побед / ${summary.losses} поражений` }, [
-          el("span", { className: "flp-win", text: String(summary.wins) }),
-          el("span", { className: "flp-record-sep", text: "–" }),
-          el("span", { className: "flp-loss", text: String(summary.losses) })
-        ]);
-        cells.push(
-          record,
-          statCell(summary.winRate, 0, "winRate", "Win rate по известным результатам"),
-          statCell(summary.kd, 2, "kd", "Kills / Deaths за выбранные матчи"),
-          statCell(summary.kr, 2, "kr", "Kills / Rounds за выбранные матчи"),
-          statCell(summary.adr, 1, "adr", "Average Damage per Round, взвешен по раундам"),
-          statCell(summary.hs, 0, "hs", "Headshots / Kills")
-        );
-      } else {
-        for (let i = 0; i < 6; i += 1) cells.push(el("td", { className: "flp-stat flp-muted", text: "—", title: player.error || "Нет данных" }));
-      }
-    }
-
-    if (state.settings.showRating) {
-      if (player.loading && player.rating === null) cells.push(loadingCell());
-      else cells.push(statCell(player.rating, 2, "rating", "Средний FACEIT Rating за последние 30 матчей"));
-    }
-
-    const row = el("tr", { className: player.loading ? "flp-row flp-row-loading" : "flp-row" }, cells);
-    if (player.error || player.partialErrors.length) {
-      row.title = [...(player.error ? [player.error] : []), ...player.partialErrors].join("\n");
-    }
-    return row;
-  }
-
-  function teamAverages(team) {
-    const players = team.players;
-    const elos = players.map((player) => player.elo).filter((value) => value !== null);
-    const kds = players.map((player) => player.summary?.kd).filter((value) => value !== null);
-    const avg = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-    return { elo: avg(elos), kd: avg(kds) };
-  }
-
-  function renderPanel() {
-    if (!state.content || !state.root || !state.settings) return;
-    applySettingsVisibilityOnly();
-    if (!state.matchId) return;
-    if (!state.teams.length) {
-      renderLoading("Загружаем состав матча…");
-      return;
-    }
-
-    const columnCount = 2
-      + (state.settings.showStats ? 6 : 0)
-      + (state.settings.showRating ? 1 : 0);
-    const headerCells = [
-      el("th", { className: "flp-player-head", text: "Игрок" }),
-      el("th", { text: "Elo / пик" })
-    ];
-    if (state.settings.showStats) {
-      headerCells.push(
-        el("th", { text: "W–L" }),
-        el("th", { text: "WR" }),
-        el("th", { text: "K/D" }),
-        el("th", { text: "K/R" }),
-        el("th", { text: "ADR" }),
-        el("th", { text: "HS%" })
-      );
-    }
-    if (state.settings.showRating) headerCells.push(el("th", { text: "Rating" }));
-
-    const table = el("table", { className: "flp-table" }, [
-      el("thead", {}, [el("tr", {}, headerCells)])
-    ]);
-    const tbody = el("tbody");
-
-    for (const team of state.teams) {
-      const averages = teamAverages(team);
-      const teamLabel = [
-        team.name,
-        averages.elo !== null ? `avg Elo ${Stats.format(averages.elo)}` : null,
-        state.settings.showStats && averages.kd !== null ? `avg K/D ${Stats.format(averages.kd, 2)}` : null
-      ].filter(Boolean).join(" • ");
-      tbody.appendChild(el("tr", { className: "flp-team-row" }, [
-        el("td", { colSpan: String(columnCount), text: teamLabel })
-      ]));
-      for (const player of team.players) tbody.appendChild(renderPlayerRow(player));
-    }
-    table.appendChild(tbody);
-    const scrollTop = state.content.scrollTop;
-    state.content.replaceChildren(table);
-    state.content.scrollTop = scrollTop;
-
-    const loaded = allPlayers().filter((player) => player.loaded).length;
-    state.updated.textContent = `обновлено ${new Date().toLocaleTimeString("ru-RU")} • ${loaded}/${allPlayers().length}`;
-    const partial = allPlayers().filter((player) => player.partialErrors.length || player.stale).length;
-    if (partial) showNotice(`Часть данных загружена из кэша или недоступна (${partial}). Наведите на строку для подробностей.`, "warning");
-    else showNotice("");
-  }
-
-  function applySettingsVisibilityOnly() {
-    const hidden = !state.matchId || (!state.settings.showStats && !state.settings.showPeak);
-    state.root.classList.toggle("flp-hidden", hidden);
-    state.panel.classList.toggle("flp-collapsed", !!state.settings.panelCollapsed);
-    if (state.collapseButton) state.collapseButton.textContent = state.settings.panelCollapsed ? "+" : "−";
   }
 
   function resetMatchState() {
@@ -462,13 +220,15 @@
     state.payload = null;
     state.teams = [];
     state.players.clear();
+    state.domPlayers.clear();
+    state.rowBindings.clear();
     state.loading = false;
     state.metaLoading = false;
+    state.matchError = null;
     state.mapId = null;
     state.mapSince = 0;
     state.lastMetaRefreshAt = 0;
-    if (state.content) state.content.replaceChildren();
-    showNotice("");
+    clearNativeDecorations();
   }
 
   async function refreshMatchMetadata() {
@@ -484,18 +244,372 @@
         state.mapId = mapId;
         state.mapSince = Date.now();
       }
-      updateMatchHeader();
     } catch {
-      // The next tick retries; the existing panel remains usable.
+      // Map detection retries on a later tick; player data remains usable.
     } finally {
       state.metaLoading = false;
     }
   }
 
+  function domPlayerForRow(row) {
+    const nickname = NativeDom.nicknameElement(row)?.textContent?.trim();
+    if (!nickname) return null;
+    const key = NativeDom.normalizeNickname(nickname);
+    let player = state.domPlayers.get(key);
+    const eloNode = NativeDom.findEloElement(row, null);
+    const elo = NativeDom.numberFromText(eloNode?.textContent);
+    if (!player) {
+      player = {
+        id: null,
+        nickname,
+        elo,
+        loading: false,
+        loaded: false,
+        ratingLoaded: false,
+        ratingRequested: false,
+        error: null,
+        summary: null,
+        peak: null,
+        peakApproximate: false,
+        rating: null,
+        swing: null,
+        stale: false,
+        partialErrors: []
+      };
+      state.domPlayers.set(key, player);
+    } else {
+      player.nickname = nickname;
+      if (elo !== null) player.elo = elo;
+    }
+    return player;
+  }
+
+  function rowsWithPlayers() {
+    const rows = NativeDom.allNativeRows(document);
+    const bindings = [];
+    if (!state.teams.length) {
+      if (state.loading) return bindings;
+      for (const row of rows) {
+        const player = domPlayerForRow(row);
+        if (player) bindings.push({ row, player });
+      }
+      return bindings;
+    }
+
+    const used = new Set();
+    for (let teamIndex = 0; teamIndex < state.teams.length; teamIndex += 1) {
+      const team = state.teams[teamIndex];
+      const teamRows = NativeDom.teamRows(document, teamIndex, team.players.length || 5);
+      team.players.forEach((player) => {
+        const row = NativeDom.findRowForPlayer(player, teamRows);
+        if (!row || used.has(row)) return;
+        used.add(row);
+        bindings.push({ row, player });
+      });
+    }
+    return bindings;
+  }
+
+  function nativeCell(label, value, digits = 0, gradeKey = "", title = "") {
+    const formatted = Stats.format(value, digits);
+    return el("div", { className: "flp-native-cell", title: title || undefined }, [
+      el("span", {
+        className: `flp-native-value ${Stats.grade(gradeKey, value)}`,
+        text: formatted
+      }),
+      el("span", { className: "flp-native-label", text: label })
+    ]);
+  }
+
+  function formBadges(form) {
+    if (!form) return el("span", { className: "flp-native-form", text: "—", title: "Последние результаты ещё неизвестны" });
+    const wrap = el("span", { className: "flp-native-form", title: "Последние результаты: слева самые новые" });
+    for (const result of form.split("").slice(0, 10)) {
+      const kind = result === "W" ? "win" : result === "L" ? "loss" : "unknown";
+      wrap.appendChild(el("span", { className: `flp-form-badge ${kind}`, text: result }));
+    }
+    return wrap;
+  }
+
+  function recordCell(summary) {
+    return el("div", { className: "flp-native-cell", title: `${summary.wins} побед / ${summary.losses} поражений` }, [
+      el("span", { className: "flp-native-value" }, [
+        el("span", { className: "flp-win", text: String(summary.wins) }),
+        el("span", { className: "flp-record-sep", text: "–" }),
+        el("span", { className: "flp-loss", text: String(summary.losses) })
+      ]),
+      el("span", { className: "flp-native-label", text: "W–L" })
+    ]);
+  }
+
+  function renderNativeStats(host, player) {
+    const summary = player.summary;
+    const loading = player.loading && !summary;
+    const unavailable = !loading && !summary;
+    const sample = summary ? `${summary.matches}/30` : unavailable ? "нет данных" : "…";
+    const header = el("div", { className: "flp-native-header" }, [
+      el("span", {
+        className: "flp-native-caption",
+        text: state.matchError ? "FACEIT • состав по карточке" : "Последние 30 матчей"
+      }),
+      el("span", { className: "flp-native-sample", text: sample }),
+      formBadges(summary?.form),
+      el("button", {
+        type: "button",
+        className: "flp-native-refresh",
+        text: "↻",
+        title: "Обновить статистику игрока",
+        "aria-label": "Обновить статистику игрока",
+        onClick: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          loadPlayer(player, true);
+        }
+      })
+    ]);
+
+    const cells = [];
+    if (state.settings.showStats) {
+      if (summary) {
+        cells.push(
+          recordCell(summary),
+          nativeCell("WR", summary.winRate, 0, "winRate", "Win rate по известным результатам"),
+          nativeCell("K/D", summary.kd, 2, "kd", "Суммарные kills / deaths"),
+          nativeCell("K/R", summary.kr, 2, "kr", "Суммарные kills / rounds"),
+          nativeCell("ADR", summary.adr, 1, "adr", "Average Damage per Round, взвешен по раундам"),
+          nativeCell("HS%", summary.hs, 1, "", "Headshots / kills")
+        );
+      } else {
+        for (const label of ["W–L", "WR", "K/D", "K/R", "ADR", "HS%"]) {
+          cells.push(el("div", { className: "flp-native-cell" }, [
+            el("span", { className: "flp-native-value flp-muted", text: "—" }),
+            el("span", { className: "flp-native-label", text: label })
+          ]));
+        }
+      }
+    }
+    if (state.settings.showRating) {
+      if (!loading && player.ratingLoaded) {
+        cells.push(nativeCell("Rating", player.rating, 2, "rating", "Средний FACEIT Rating за последние 30 матчей"));
+      } else {
+        cells.push(el("div", { className: "flp-native-cell" }, [
+          el("span", { className: "flp-native-value flp-muted", text: loading || !player.ratingLoaded ? "…" : "—" }),
+          el("span", { className: "flp-native-label", text: "Rating" })
+        ]));
+      }
+    }
+
+    const grid = el("div", { className: "flp-native-grid" }, cells);
+    const coverage = summary?.matches < 30 && summary
+      ? ` • доступно ${summary.matches} из 30`
+      : "";
+    host.classList.toggle("is-loading", loading);
+    host.classList.toggle("is-error", unavailable);
+    host.setAttribute("aria-label", `FACEIT Lobby+: статистика ${player.nickname}`);
+    host.title = [playerTitle(player), state.matchError].filter(Boolean).join(" ") || `Статистика FACEIT${coverage}`;
+    host.replaceChildren(header, grid);
+  }
+
+  function peakText(player) {
+    if (!player || (player.loading && player.peak === null)) return "Макс. Elo: …";
+    if (player.peak === null) return "Макс. Elo: —";
+    return `Макс. Elo: ${player.peakApproximate ? "≥" : ""}${Stats.format(player.peak)}`;
+  }
+
+  function peakTitle(player) {
+    if (player?.peakApproximate) {
+      return "Нижняя оценка максимума Elo по доступной истории. FACEIT не отдал полный elo_highest по сезонам.";
+    }
+    if (player?.peak !== null && player?.peak !== undefined) {
+      return "Максимальный Elo по elo_highest сезонов FACEIT и последним 100 матчам.";
+    }
+    return player?.error || "Максимальный Elo пока недоступен.";
+  }
+
+  function placeAfterNativeElo(anchor, marker) {
+    const parent = anchor.parentElement;
+    const view = anchor.ownerDocument.defaultView;
+    const style = view?.getComputedStyle(parent);
+    if (style?.display.includes("flex") && style.flexDirection !== "column") {
+      marker.classList.add("is-inline");
+    }
+    anchor.insertAdjacentElement("afterend", marker);
+  }
+
+  function renderNativePeak(row, player) {
+    const existing = row.querySelector("[data-flp-native-peak]");
+    if (!state.settings.showPeak) {
+      existing?.remove();
+      return;
+    }
+    const anchor = NativeDom.findEloElement(row, player.elo);
+    if (!anchor) {
+      existing?.remove();
+      return;
+    }
+    if (existing
+      && existing.getAttribute("data-flp-native-peak") === playerKey(player)
+      && existing.previousElementSibling === anchor) {
+      existing.textContent = peakText(player);
+      existing.title = peakTitle(player);
+      return;
+    }
+    existing?.remove();
+    const marker = el("span", {
+      class: "flp-native-peak",
+      dataset: { flpNativePeak: playerKey(player) },
+      text: peakText(player),
+      title: peakTitle(player),
+      role: "note"
+    });
+    marker.setAttribute("data-flp-native-peak", playerKey(player));
+    placeAfterNativeElo(anchor, marker);
+  }
+
+  function renderNativeCards() {
+    if (!state.matchId || !state.settings) return;
+    const showStats = state.settings.showStats || state.settings.showRating;
+    for (const { row, player } of rowsWithPlayers()) {
+      let host = row.querySelector("[data-flp-native-stats]");
+      if (host && host.getAttribute("data-flp-native-stats") !== playerKey(player)) {
+        host.remove();
+        host = null;
+      }
+      if (showStats) {
+        if (!host) {
+          host = el("div", {
+            class: "flp-native-stats",
+            dataset: { flpNativeStats: playerKey(player) },
+            role: "note"
+          });
+          host.setAttribute("data-flp-native-stats", playerKey(player));
+          host.addEventListener("click", (event) => event.stopPropagation());
+          row.appendChild(host);
+        }
+        renderNativeStats(host, player);
+      } else {
+        host?.remove();
+      }
+      renderNativePeak(row, player);
+      state.rowBindings.set(row, player);
+      if (!state.teams.length && !player.loading && !player.loaded) void loadPlayer(player);
+    }
+    for (const [row, player] of state.rowBindings) {
+      if (!row.isConnected || !isCurrentPlayer(player)) state.rowBindings.delete(row);
+    }
+  }
+
+  function clearNativeDecorations() {
+    document.querySelectorAll("[data-flp-native-stats], [data-flp-native-peak]").forEach((node) => node.remove());
+  }
+
+  function clearProfilePeak() {
+    state.profilePeakOwner?.element.remove();
+    state.profilePeakOwner = null;
+  }
+
+  function renderProfilePeak() {
+    if (!state.profileNickname || !state.settings?.showPeak) {
+      clearProfilePeak();
+      return;
+    }
+    const profile = state.profile;
+    if (!profile) return;
+    const owner = state.profilePeakOwner;
+    const anchor = owner?.anchor.isConnected
+      ? owner.anchor
+      : NativeDom.findProfileEloElement(document, profile.elo);
+    if (!anchor) return;
+
+    if (owner && owner.element.isConnected && owner.nickname === state.profileNickname && owner.anchor === anchor) {
+      owner.element.textContent = peakText(profile);
+      owner.element.title = peakTitle(profile);
+      return;
+    }
+
+    clearProfilePeak();
+    const marker = el("span", {
+      class: "flp-profile-peak",
+      text: peakText(profile),
+      title: peakTitle(profile),
+      role: "note"
+    });
+    marker.setAttribute("data-flp-profile-peak", state.profileNickname);
+    placeAfterNativeElo(anchor, marker);
+    state.profilePeakOwner = { nickname: state.profileNickname, anchor, element: marker };
+  }
+
+  async function loadProfile(nickname, force = false) {
+    const token = ++state.profileToken;
+    state.profile = null;
+    state.profileError = null;
+    clearProfilePeak();
+    try {
+      const result = await Api.getPlayerByNickname(nickname, { force });
+      if (token !== state.profileToken || state.profileNickname !== nickname) return;
+      const payload = result.data?.payload || result.data;
+      if (!payload?.id) throw new Error("FACEIT не вернул профиль игрока.");
+      const profile = {
+        id: payload.id,
+        nickname: payload.nickname || nickname,
+        elo: Stats.toNumber(payload.games?.cs2?.faceit_elo ?? payload.games?.cs2?.faceitElo),
+        loading: true,
+        loaded: false,
+        peak: null,
+        peakApproximate: false,
+        error: null,
+        partialErrors: [],
+        stale: false
+      };
+      state.profile = profile;
+      renderProfilePeak();
+
+      const bundle = await Api.getPeakBundle(profile.id, { force });
+      if (token !== state.profileToken || state.profileNickname !== nickname) return;
+      const seasonPeak = Stats.peakFromSeasons(bundle.seasons.data);
+      const historyPeak = Stats.peakFromHistory(bundle.history.data);
+      const combined = Stats.combinePeak(seasonPeak, historyPeak, !!bundle.seasons.data);
+      profile.peak = Math.max(combined.peak || 0, profile.elo || 0) || null;
+      profile.peakApproximate = combined.peak === null
+        ? profile.peak !== null
+        : combined.approximate;
+      profile.partialErrors = [...new Set([bundle.history.error, bundle.seasons.error].filter(Boolean))];
+      profile.stale = !!(bundle.history.stale || bundle.seasons.stale);
+      profile.loaded = true;
+      profile.loading = false;
+      renderProfilePeak();
+    } catch (error) {
+      if (token !== state.profileToken || state.profileNickname !== nickname) return;
+      state.profileError = error?.message || String(error);
+      state.profile = {
+        id: null,
+        nickname,
+        elo: null,
+        loading: false,
+        loaded: true,
+        peak: null,
+        peakApproximate: false,
+        error: state.profileError,
+        partialErrors: [],
+        stale: false
+      };
+      renderProfilePeak();
+    }
+  }
+
+  function scheduleScan() {
+    if (state.scanTimer !== null) return;
+    state.scanTimer = setTimeout(() => {
+      state.scanTimer = null;
+      renderNativeCards();
+      renderProfilePeak();
+    }, SCAN_DEBOUNCE_MS);
+  }
+
   function autoAcceptTick() {
     if (!state.settings?.autoAccept) return;
     const modals = [...document.querySelectorAll('.FuseModalPortal, [role="dialog"], [class*="MatchCheckInModal"]')]
-      .filter(isVisible);
+      .filter(NativeDom.isVisible);
     for (const modal of modals) {
       const classText = `${modal.className || ""} ${modal.querySelector("[class*='MatchCheckInModal']")?.className || ""}`;
       const text = (modal.textContent || "").replace(/\s+/g, " ").trim();
@@ -503,7 +617,7 @@
         || /match\s*(found|ready)|ready\s*check|accept\s*(the\s*)?match|принять\s*матч|подтвердить\s*участие|матч\s*готов/i.test(text);
       if (!isCheckIn) continue;
 
-      const buttons = [...modal.querySelectorAll("button")].filter(isVisible);
+      const buttons = [...modal.querySelectorAll("button")].filter(NativeDom.isVisible);
       const accept = buttons.find((button) => {
         const label = (button.textContent || button.getAttribute("aria-label") || button.title || "").replace(/\s+/g, " ").trim().toLowerCase();
         if (!label || /decline|cancel|отказ|отклон|позже/.test(label)) return false;
@@ -512,7 +626,7 @@
       if (!accept || state.accepting.has(accept)) continue;
       state.accepting.add(accept);
       setTimeout(() => {
-        if (!isVisible(accept) || !state.settings?.autoAccept) return;
+        if (!NativeDom.isVisible(accept) || !state.settings?.autoAccept) return;
         accept.click();
         if (state.settings.notifyAutoAccept) {
           chrome.runtime.sendMessage({
@@ -527,11 +641,11 @@
 
   function findTeamChatInput() {
     const exact = document.querySelector('textarea[placeholder^="Message team"]');
-    if (isVisible(exact)) return exact;
+    if (NativeDom.isVisible(exact)) return exact;
 
     const candidates = [
       ...document.querySelectorAll("textarea, [contenteditable='true'], [role='textbox']")
-    ].filter(isVisible);
+    ].filter(NativeDom.isVisible);
     return candidates.find((node) => {
       const hint = [
         node.getAttribute("placeholder"),
@@ -566,7 +680,7 @@
     const container = input.closest("form") || input.parentElement?.parentElement || input.parentElement;
     if (!container) return null;
     return [...container.querySelectorAll("button")]
-      .filter(isVisible)
+      .filter(NativeDom.isVisible)
       .find((button) => {
         const label = [
           button.textContent,
@@ -641,22 +755,31 @@
 
   function tick() {
     autoAcceptTick();
-    const matchId = currentMatchId();
+    const matchId = NativeDom.parseRoomMatchId(location.href);
+    const profileNickname = NativeDom.parseProfileNickname(location.href);
+
     if (matchId !== state.matchId) {
       state.matchId = matchId;
       resetMatchState();
-      if (matchId) {
-        createPanel();
-        applySettings();
-        loadMatch();
-      } else {
-        applySettings();
-      }
+      if (matchId) loadMatch();
     }
 
-    if (!matchId || !state.payload) return;
-    if (!state.mapId && Date.now() - state.lastMetaRefreshAt > 10000) refreshMatchMetadata();
-    autoCallTick();
+    if (profileNickname !== state.profileNickname) {
+      state.profileNickname = profileNickname;
+      state.profileToken += 1;
+      state.profile = null;
+      state.profileError = null;
+      clearProfilePeak();
+      if (profileNickname) loadProfile(profileNickname);
+    }
+
+    if (matchId) {
+      if (!state.loading && !state.teams.length && !state.matchError) loadMatch();
+      if (!state.loading && !state.payload && !state.matchError && Date.now() - state.lastMetaRefreshAt > 10000) refreshMatchMetadata();
+      autoCallTick();
+      if (!state.rowBindings.size) scheduleScan();
+    }
+    if (profileNickname) renderProfilePeak();
   }
 
   async function pruneSentMarkers() {
@@ -671,19 +794,54 @@
     }
   }
 
+  function installNavigationHooks() {
+    const schedule = () => setTimeout(tick, 0);
+    for (const method of ["pushState", "replaceState"]) {
+      const original = history[method].bind(history);
+      history[method] = (...args) => {
+        const result = original(...args);
+        schedule();
+        return result;
+      };
+    }
+    window.addEventListener("popstate", schedule);
+    if (window.navigation) window.navigation.addEventListener("currententrychange", schedule);
+  }
+
+  function applySettings(settings) {
+    const previous = state.settings;
+    state.settings = settings;
+    renderNativeCards();
+    renderProfilePeak();
+    if (settings.showRating && previous && !previous.showRating) {
+      for (const player of allPlayers()) {
+        if (player.loaded && !player.ratingLoaded) loadPlayer(player);
+      }
+    }
+  }
+
   async function init() {
-    createPanel();
     state.settings = await Settings.getSettings();
-    applySettings();
-    Settings.onSettingsChanged((settings) => {
-      state.settings = settings;
-      applySettings();
+    Settings.onSettingsChanged(applySettings);
+    installNavigationHooks();
+
+    const observer = new MutationObserver((mutations) => {
+      const relevant = mutations.some((mutation) => {
+        const target = mutation.target;
+        if (target?.closest?.("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak]")) return false;
+        return [...mutation.addedNodes].some((node) => {
+          if (!(node instanceof Element)) return false;
+          if (node.matches("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak]")) return false;
+          return !node.querySelector("[data-flp-native-stats], [data-flp-native-peak], [data-flp-profile-peak]");
+        });
+      });
+      if (relevant) scheduleScan();
     });
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+
     pruneSentMarkers();
     tick();
     setInterval(tick, 1000);
-    window.addEventListener("popstate", () => setTimeout(tick, 50));
-    if (window.navigation) window.navigation.addEventListener("currententrychange", () => setTimeout(tick, 50));
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });

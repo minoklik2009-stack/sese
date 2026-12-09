@@ -27,3 +27,17 @@ test("all declared icons and pages exist", () => {
   assert.ok(fs.existsSync(path.join(root, manifest.action.default_popup)));
   assert.ok(fs.existsSync(path.join(root, manifest.background.service_worker)));
 });
+
+test("loads the native DOM contract before the content script", () => {
+  const scripts = manifest.content_scripts[0].js;
+  assert.ok(scripts.indexOf("lib/native-dom.js") >= 0);
+  assert.ok(scripts.indexOf("lib/native-dom.js") < scripts.indexOf("content.js"));
+});
+
+test("does not create the rejected standalone lobby panel", () => {
+  const content = fs.readFileSync(path.join(root, "content.js"), "utf8");
+  const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+  assert.ok(!content.includes("createPanel"));
+  assert.ok(!content.includes("faceit-lobby-plus-root"));
+  assert.ok(!styles.includes("position: fixed"));
+});

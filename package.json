@@ -1,8 +1,8 @@
 {
   "name": "faceit-lobby-plus",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "FACEIT CS2 lobby stats, peak Elo, auto accept and map position calls.",
+  "description": "Native FACEIT CS2 card stats, profile peak Elo, auto accept and map position calls.",
   "scripts": {
     "test": "node --test",
     "pack": "bash scripts/build-zip.sh"

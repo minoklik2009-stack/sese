@@ -6,8 +6,12 @@ VERSION="$(node -p "require('$ROOT/package.json').version")"
 OUT="$ROOT/dist"
 PACKAGE="$OUT/faceit-lobby-plus"
 ZIP="$OUT/faceit-lobby-plus-$VERSION.zip"
+USER_ZIP="$OUT/FACEIT-Lobby-Plus-v$VERSION.zip"
 
-rm -rf "$OUT"
+# Keep older release archives in dist so previously published download links
+# continue to work. Only replace the current unpacked build and its ZIPs.
+rm -rf "$PACKAGE"
+rm -f "$ZIP" "$USER_ZIP"
 mkdir -p "$PACKAGE"
 
 cp "$ROOT/manifest.json" "$ROOT/background.js" "$ROOT/content.js" "$ROOT/styles.css" "$PACKAGE/"
@@ -20,4 +24,6 @@ cp -R "$ROOT/icons" "$ROOT/lib" "$PACKAGE/"
   zip -qr "$ZIP" .
 )
 
+cp "$ZIP" "$USER_ZIP"
 echo "Built $ZIP"
+echo "Built $USER_ZIP"
